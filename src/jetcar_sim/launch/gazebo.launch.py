@@ -2,9 +2,11 @@ import os
 from launch.substitutions import Command
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import IncludeLaunchDescription, RegisterEventHandler , TimerAction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, RegisterEventHandler, SetEnvironmentVariable, TimerAction
+from launch.conditions import IfCondition, UnlessCondition
 from launch.event_handlers import OnProcessExit
 from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 
 def generate_launch_description():
@@ -17,12 +19,24 @@ def generate_launch_description():
 
     world_path = os.path.join(pkg_jetcar_sim, 'worlds', 'room_with_obstacles.sdf')
 
+    # headless:=true runs the Gazebo server only (no GUI window), with offscreen rendering so the
+    # camera sensors still work. Use it on a Jetson without a display (e.g. over SSH).
+    headless = LaunchConfiguration('headless')
+    declare_headless = DeclareLaunchArgument(
+        'headless', default_value='false',
+        description='true: Gazebo server only, no GUI (e.g. on a headless Jetson)')
+
     # 1. Gazebo Harmonic
+    gz_sim_launch = os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')
     gz_sim = IncludeLaunchDescription(
-        PythonLaunchDescriptionSource(
-            os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')
-        ),
+        PythonLaunchDescriptionSource(gz_sim_launch),
         launch_arguments={'gz_args': ['-r ', world_path]}.items(),
+        condition=UnlessCondition(headless),
+    )
+    gz_sim_headless = IncludeLaunchDescription(
+        PythonLaunchDescriptionSource(gz_sim_launch),
+        launch_arguments={'gz_args': ['-r -s --headless-rendering ', world_path]}.items(),
+        condition=IfCondition(headless),
     )
 
     # 2. Robot State Publisher
@@ -133,8 +147,16 @@ def generate_launch_description():
         )
     )
 
+    # Gazebo, the spawner and the ROS bridges always run on this machine, so keep Gazebo's own
+    # messaging on localhost. Over Wi-Fi its discovery can fail, and then the spawner times out
+    # waiting for the world. ROS traffic between PC and Jetson goes through Zenoh, not this.
+    gz_ip = SetEnvironmentVariable('GZ_IP', '127.0.0.1')
+
     return LaunchDescription([
+        gz_ip,
+        declare_headless,
         gz_sim,
+        gz_sim_headless,
         robot_state_publisher,
         spawn_entity,
         bridge,

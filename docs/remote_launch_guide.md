@@ -112,9 +112,9 @@ After=network.target
 [Service]
 Type=simple
 User=jeevan
-WorkingDirectory=/home/jeevan/Jetcar
+WorkingDirectory=/home/jeevan/devspace/Jetcar
 # Source ROS2 and workspace, then run launch file
-ExecStart=/bin/bash -c "source /opt/ros/iron/setup.bash && source /home/jeevan/Jetcar/install/setup.bash && ros2 launch jetcar_bringup real_robot.launch.py"
+ExecStart=/bin/bash -c "source /opt/ros/iron/setup.bash && source /home/jeevan/devspace/Jetcar/install/setup.bash && ros2 launch jetcar_bringup real_robot.launch.py"
 # Send SIGINT (Ctrl+C) to allow clean ROS2 node destructors
 KillSignal=SIGINT
 Restart=no
@@ -144,8 +144,8 @@ journalctl -u jetcar.service -n 50 --no-pager
 A Flask web application running on port `8080` allows any device connected to the robot's local Wi-Fi to start/stop the ROS2 stack and view logs in real-time.
 
 We have written the source files for this app in your workspace:
-- **Flask App**: [app.py](file:///home/jeevan/Jetcar/scripts/web_launcher/app.py)
-- **Web Template**: [index.html](file:///home/jeevan/Jetcar/scripts/web_launcher/templates/index.html)
+- **Flask App**: [app.py](file:///home/jeevan/devspace/Jetcar/scripts/web_launcher/app.py)
+- **Web Template**: [index.html](file:///home/jeevan/devspace/Jetcar/scripts/web_launcher/templates/index.html)
 
 ### Allow Passwordless Control
 To let the web app (running under user `jeevan`) execute systemctl commands without a password prompt, edit the sudoers file:
@@ -167,7 +167,7 @@ After=network.target
 [Service]
 Type=simple
 User=jeevan
-WorkingDirectory=/home/jeevan/Jetcar/scripts/web_launcher
+WorkingDirectory=/home/jeevan/devspace/Jetcar/scripts/web_launcher
 ExecStart=/usr/bin/python3 app.py
 Restart=always
 
@@ -194,7 +194,7 @@ The Jetson Orin Nano Developer Kit features a 40-pin expansion header. All digit
 3. **Green LED (Running Indicator)**: Connect from **Physical Pin 15** -> 220Ω current-limiting resistor -> LED anode -> GND.
 4. **Red LED (Stopped Indicator)**: Connect from **Physical Pin 16** -> 220Ω current-limiting resistor -> LED anode -> GND.
 
-The control script is located at: [gpio_launcher.py](file:///home/jeevan/Jetcar/scripts/gpio_launcher.py).
+The control script is located at: [gpio_launcher.py](file:///home/jeevan/devspace/Jetcar/scripts/gpio_launcher.py).
 
 To run this button daemon on boot, create a systemd service `/etc/systemd/system/jetcar-gpio.service`:
 ```ini
@@ -205,7 +205,7 @@ After=network.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/home/jeevan/Jetcar/scripts
+WorkingDirectory=/home/jeevan/devspace/Jetcar/scripts
 ExecStart=/usr/bin/python3 gpio_launcher.py
 Restart=always
 

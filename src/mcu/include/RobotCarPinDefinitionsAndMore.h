@@ -193,38 +193,59 @@
 	#endif
 #elif defined(ROOMBA_MCU_ESP32S3_40PIN)
 // ---------------------------------------------------------------------------
-// Example pin plan for ROOMBA ESP32-S3-Pico based builds
+// Pin plan for ROOMBA ESP32-S3-Pico builds.
+// Matches docs/designs/wiring/wiring-Roomba-Jetson-esp32.fzz (rev 2026-11-25).
+// "PINnn" = Waveshare ESP32-S3-Pico header pin number.
+// GPIO33-37 assume a quad-PSRAM ESP32-S3 variant (octal-PSRAM variants reserve them) - TBD, verify on the board.
 // ---------------------------------------------------------------------------
+  // Rear sonar, 3.3 V-powered module (RCWL-1601 / HC-SR04P class): ECHO is 3.3 V, wired direct.
   #define PIN_TRIG_SONAR_REAR 36    // PIN15
   #define PIN_ECHO_SONAR_REAR 35    // PIN14
 
-  #define PIN_REAR_CLIFF 16         // PIN7
+  // Rear cliff sensor (5 V module): OUT -> LS1 BSS138 channel 4 (HV4 -> LV4) -> GPIO6.
+  #define PIN_REAR_CLIFF 6          // PIN29
 
-  #if defined(CAR_HAS_SPI_DISPLAY)
-    #define ESP32_SPI_MOSI 35
-    #define ESP32_SPI_MISO 36
-    #define ESP32_SPI_SCK 37
-    #define ESP32_SPI_CS0 38
-    #define MOSI ESP32_SPI_MOSI
-    #define MISO ESP32_SPI_MISO
-    #define SCK  ESP32_SPI_SCK
-    #define CS0  ESP32_SPI_CS0
-  #endif
+  // Roomba Open Interface (0-5 V TTL) on UART2 via LS1 BSS138 channels 1-3.
+  #define MCU_ROOMBA_UART2_TX 9     // PIN34 -> LS1 LV1/HV1 -> OI mini-DIN pin 3 (RXD)
+  #define MCU_ROOMBA_UART2_RX 8     // PIN32 <- LS1 LV2/HV2 <- OI mini-DIN pin 4 (TXD)
+  #define PIN_ROOMBA_BRC 7          // PIN31 -> LS1 LV3/HV3 -> OI mini-DIN pin 5 (BRC, pulse low to wake)
 
+  // I2C0: MPU6050 (0x68) and VL53L5CX (0x29) share the bus.
   #define MCU_I2C0_SDA 4  //PIN26
   #define MCU_I2C0_SCL 5  //PIN27
-  
-  #define MCU_JETSON_UART1_RX 14 //PIN5 to JETSON USB
-  #define MCU_JETSON_UART1_TX 13 //PIN4
+
+  #if defined(CAR_HAS_VL53L5CX)
+    #define PIN_TOF_INT 37          // PIN16, VL53L5CX INT (open drain, pull-up on the SparkFun board)
+    #define PIN_TOF_LPN 38          // PIN17, spare / optional LPn (board pull-up keeps the sensor enabled; not wired)
+  #endif
+
+  #if defined(CAR_HAS_SPI_DISPLAY)
+    // 2.4" 240x320 SPI TFT, assumed ILI9341 + XPT2046 touch (module pinout TBD).
+    // Touch shares the SPI bus (T_CLK/T_DIN/T_DO jumpered to SCK/MOSI/MISO on the module).
+    // Bare MOSI/MISO/SCK macros are not defined here: they would clash with the
+    // ESP32 Arduino core's pins_arduino.h constants of the same names.
+    #define ESP32_SPI_SCK 17        // PIN9
+    #define ESP32_SPI_MOSI 18       // PIN10
+    #define ESP32_SPI_MISO 33       // PIN11
+    #define ESP32_SPI_CS0 15        // PIN6, TFT CS
+    #define PIN_TFT_DC 34           // PIN12
+    #define PIN_TFT_RST 1           // PIN24
+    #define PIN_TFT_BL 2            // PIN25, backlight (PWM)
+    #define PIN_TOUCH_CS 16         // PIN7
+    #define PIN_TOUCH_IRQ 10        // PIN35, optional, not wired
+  #endif
+
+  // Jetson link: Jetson 40-pin header UART1 (3.3 V, TXB0108 on the carrier), direct.
+  #define MCU_JETSON_UART1_RX 14 //PIN5 <- Jetson pin 8 (UART1_TXD)
+  #define MCU_JETSON_UART1_TX 13 //PIN4 -> Jetson pin 10 (UART1_RXD)
 
   #if defined(CAR_HAS_LD2450RADAR)
     #define MCU_LD2450RADAR_UART0_RX 11 //PIN1
     #define MCU_LD2450RADAR_UART0_TX 12 //PIN2
   #endif
 
-  #if defined(CAR_HAS_LD06_LIDAR)
-    #define JETSON_LD06_UART0_RX 10 //JETSPIN10
-  #endif
+  // LD06 lidar is read by the Jetson through a CP2104 USB-UART, not by this MCU.
+  // (Jetson header pin 10 is used by the MCU link above.)
 #endif
 #ifndef ROBOTCAR_PLATFORM_CONSTANTS_DEFINED
   #define ROBOTCAR_PLATFORM_CONSTANTS_DEFINED

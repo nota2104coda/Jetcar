@@ -6,7 +6,7 @@ USERNAME=$(whoami) # CHANGE THIS to your computer's username if needed
 EMAIL="xyz@gmail.com" # CHANGE THIS
 GIT_USER="xyz" # CHANGE THIS
 REPO_URL="git@github.com:nota2104coda/Jetcar.git"
-REPO_DIR="$HOME/Jetcar"
+REPO_DIR="$HOME/devspace/Jetcar"
 UBUNTU_VER=$(lsb_release -rs)
 if [ "$UBUNTU_VER" = "22.04" ]; then
     ROS2_DISTRO="humble"
@@ -18,6 +18,7 @@ else
 fi
 
 if [ ! -d "$REPO_DIR" ]; then
+    mkdir -p "$(dirname "$REPO_DIR")"
     git clone --recurse-submodules $REPO_URL $REPO_DIR
 fi
 cd $REPO_DIR

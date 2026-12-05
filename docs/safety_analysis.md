@@ -23,9 +23,8 @@ The "Obstacle Avoidance" feature uses a combination of:
 *   **Environment**: Transition from bright light to dark corridor causing auto-exposure lag.
 
 ## 4. Safety Requirements (SR)
-- **SR-01**: The system shall detect obstacles > 10cm within 2 meters.
-- **SR-02**: The system shall initiate braking within 100ms of a confirmed collision trajectory.
-- **SR-03**: The Raspberry Pi Pico "Safety Layer" shall override Jetson commands if cliff sensors or sonar detect immediate danger.
+The safety requirements SR-01…SR-03 derived from this analysis are maintained in
+[specs/requirements.md § 2 Safety](../specs/requirements.md#2-safety).
 
 ## 5. Test Case Mapping (Project 1)
 

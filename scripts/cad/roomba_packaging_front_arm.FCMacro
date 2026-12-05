@@ -1,0 +1,284 @@
+# Roomba packaging concept for FreeCAD (1.0+): FRONT-ARM variant (Roomba 690).
+#
+# Arm at the front of the lower deck, Jetson at the rear of the lower deck, U-shaped top deck with an open
+# channel over the Roomba's centre buttons, sensor post (LD2450, D435, LD06) on the centre line.
+#
+# Builds an editable model of the Jetcar Roomba stack: Roomba 970 body, two acrylic decks, Jetson in a
+# Waveshare case, breadboard (ESP32, level shifter, MPU6050), power modules, D435, LD2450, LD06, TFT,
+# rear sonar, VL53L5CX and rear cliff sensor, plus their fields of view.
+#
+# Every part is a plain Part Box / Cylinder, so you can edit its size and position in the property panel.
+# Heights of the decks come from the "Params" spreadsheet: change roomba_h, standoff1, standoff2 or deck_t
+# and everything that sits on a deck moves with it.
+#
+# Frame: x forward (camera side), y left, z up from the floor, millimetres.
+# Dimensions are APPROXIMATE (concept only); replace with measured values.
+#
+# Run: FreeCAD > Macro > Macros... > select this file > Execute,
+#      or from a shell: freecad scripts/cad/roomba_packaging.FCMacro
+# Set the env var JETCAR_FCSTD_OUT to a path to save the document there and quit (used for headless builds).
+
+import math
+import os
+
+import FreeCAD as App
+import Part
+
+V = App.Vector
+DOC_NAME = 'RoombaPackagingFrontArm'
+
+if DOC_NAME in App.listDocuments():
+    App.closeDocument(DOC_NAME)
+doc = App.newDocument(DOC_NAME)
+
+# ---------------------------------------------------------------- parameters
+sheet = doc.addObject('Spreadsheet::Sheet', 'Params')
+PARAMS = [
+    ('roomba_h', '92', 'Roomba top surface height (measure)'),
+    ('standoff1', '18', 'Standoffs Roomba -> lower deck'),
+    ('deck_t', '4', 'Acrylic deck thickness'),
+    ('standoff2', '81', 'Standoffs lower deck -> top deck'),
+    ('deck1_top', '=roomba_h + standoff1 + deck_t', 'Top surface of lower deck'),
+    ('deck2_top', '=deck1_top + standoff2 + deck_t', 'Top surface of top deck'),
+]
+sheet.set('A1', 'name'); sheet.set('B1', 'value (mm)'); sheet.set('C1', 'note')
+for i, (alias, val, note) in enumerate(PARAMS, start=2):
+    sheet.set(f'A{i}', alias); sheet.set(f'B{i}', val); sheet.set(f'C{i}', note)
+    sheet.setAlias(f'B{i}', alias)
+doc.recompute()
+
+# Nominal values of each level, used to turn absolute z into "level + offset" expressions.
+LEVELS = {
+    'roomba_h': (92.0, 'Params.roomba_h'),
+    'deck1_bottom': (110.0, 'Params.roomba_h + Params.standoff1'),
+    'deck1_top': (114.0, 'Params.deck1_top'),
+    'deck2_bottom': (195.0, 'Params.deck1_top + Params.standoff2'),
+    'deck2_top': (199.0, 'Params.deck2_top'),
+}
+
+GUI = App.GuiUp
+COLORS = []  # (obj, rgb, transparency), applied after recompute
+
+
+def hexrgb(h):
+    h = h.lstrip('#')
+    return tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+
+
+def group(name, parent=None):
+    g = doc.addObject('App::DocumentObjectGroup', name)
+    if parent is not None:
+        parent.addObject(g)
+    return g
+
+
+def finish(obj, grp, color, level, z_base, transparency=0):
+    if level:
+        nominal, expr = LEVELS[level]
+        dz = round(z_base - nominal, 3)
+        obj.setExpression('Placement.Base.z', f'{expr} + {dz}' if dz else expr)
+    grp.addObject(obj)
+    COLORS.append((obj, hexrgb(color), transparency))
+    return obj
+
+
+def box(name, grp, size, center, color, level=None, rot=None):
+    """size = (x, y, z) lengths, center = absolute centre at nominal heights."""
+    o = doc.addObject('Part::Box', name)
+    o.Length, o.Width, o.Height = size
+    base = V(center[0] - size[0] / 2, center[1] - size[1] / 2, center[2] - size[2] / 2)
+    if rot:  # (axis, degrees) about the box centre
+        o.Placement = App.Placement(base, App.Rotation(V(*rot[0]), rot[1]), V(size[0] / 2, size[1] / 2, size[2] / 2))
+    else:
+        o.Placement.Base = base
+    return finish(o, grp, color, level, o.Placement.Base.z)
+
+
+def cyl(name, grp, r, h, center, color, axis='z', level=None, angle=360.0, start_deg=0.0):
+    o = doc.addObject('Part::Cylinder', name)
+    o.Radius, o.Height, o.Angle = r, h, angle
+    c = V(*center)
+    if axis == 'z':
+        o.Placement = App.Placement(c - V(0, 0, h / 2), App.Rotation(V(0, 0, 1), start_deg))
+    elif axis == 'x':
+        o.Placement = App.Placement(c - V(h / 2, 0, 0), App.Rotation(V(0, 1, 0), 90))
+    else:  # y
+        o.Placement = App.Placement(c - V(0, h / 2, 0), App.Rotation(V(1, 0, 0), -90))
+    return finish(o, grp, color, level, o.Placement.Base.z)
+
+
+def cone(name, grp, r1, r2, h, z0, color):
+    o = doc.addObject('Part::Cone', name)
+    o.Radius1, o.Radius2, o.Height = r1, r2, h
+    o.Placement.Base = V(0, 0, z0)
+    return finish(o, grp, color, None, z0)
+
+
+def cut(name, grp, a, b, color, level=None):
+    o = doc.addObject('Part::Cut', name)
+    o.Base, o.Tool = a, b
+    grp.addObject(o)
+    COLORS.append((o, hexrgb(color), 0))
+    for child in (a, b):
+        COLORS.append((child, None, 0))  # hide inputs
+    return o
+
+
+BRACKET, BRASS, PCB_BLUE = '#b7bcc2', '#c4a04c', '#2f5fa8'
+
+# ---------------------------------------------------------------- Roomba
+g_base = group('Roomba_690')
+R_RB = 170  # Roomba 690 radius, approx (measure)
+cyl('Roomba_body', g_base, R_RB, 70, (0, 0, 45), '#2b3035')
+cone('Roomba_top', g_base, R_RB, R_RB - 8, 12, 80, '#343a40')
+b_out = cyl('Bumper_outer', g_base, R_RB + 2.5, 46, (0, 0, 38), '#17191c', angle=180, start_deg=-90)
+b_in = cyl('Bumper_inner', g_base, R_RB + 0.1, 48, (0, 0, 38), '#17191c', angle=180, start_deg=-90)
+cut('Bumper', g_base, b_out, b_in, '#17191c')
+cyl('Wheel_left', g_base, 36, 22, (0, 117.5, 36), '#0e0f10', axis='y')
+cyl('Wheel_right', g_base, 36, 22, (0, -117.5, 36), '#0e0f10', axis='y')
+# Button cluster (CLEAN + HOME + SPOT): assumed centred, within ~90 mm (TBD, measure)
+cyl('CLEAN_button', g_base, 18, 3, (0, 0, 93.5), '#d3d8dc', level='roomba_h')
+cyl('KEEPOUT_buttons', g_base, 45, 100, (0, 0, 142), '#5fbfb0')
+COLORS[-1] = (COLORS[-1][0], hexrgb('#5fbfb0'), 85)
+bz = box('KEEPOUT_bin_pullout', g_base, (90, 200, 55), (-R_RB - 45, 0, 42), '#d9534f')
+COLORS[-1] = (bz, hexrgb('#d9534f'), 80)
+
+# ---------------------------------------------------------------- decks
+g_decks = group('Decks_and_standoffs')
+# Lower deck = the structural deck (plywood or aluminium); carries the arm and the Jetson.
+d1 = cyl('Deck1_plate', g_decks, 155, 4, (0, 0, 112), '#a9d2de', level='deck1_bottom')
+d1h = cyl('Deck1_button_hole', g_decks, 45, 10, (0, 0, 112), '#a9d2de', level='deck1_bottom')
+d1h.setExpression('Placement.Base.z', 'Params.roomba_h + Params.standoff1 - 3')
+deck1 = cut('Deck1', g_decks, d1, d1h, '#a9d2de')
+# U-shaped top deck: open channel over the buttons (x > -45, |y| < 50) and open over the arm (x > 60)
+d2 = cyl('Deck2_plate', g_decks, 155, 4, (0, 0, 197), '#a9d2de', level='deck2_bottom')
+d2c1 = box('Deck2_button_channel', g_decks, (245, 100, 20), (77.5, 0, 197), '#a9d2de', level='deck2_bottom')
+d2a = cut('Deck2_channel', g_decks, d2, d2c1, '#a9d2de')
+d2c2 = box('Deck2_arm_cutout', g_decks, (140, 400, 20), (130, 0, 197), '#a9d2de', level='deck2_bottom')
+deck2 = cut('Deck2', g_decks, d2a, d2c2, '#a9d2de')
+for o in (d1, d2):
+    o.setExpression('Height', 'Params.deck_t')
+for i, a in enumerate((45, 135, 225, 315)):
+    t = math.radians(a)
+    s = cyl(f'Standoff1_{i + 1}', g_decks, 4, 18, (128 * math.cos(t), 128 * math.sin(t), 101), BRASS, level='roomba_h')
+    s.setExpression('Height', 'Params.standoff1')
+for i, (x, y) in enumerate(((-130, 70), (-130, -70), (-40, 60), (-40, -60), (50, 70), (50, -70))):
+    s = cyl(f'Standoff2_{i + 1}', g_decks, 4, 81, (x, y, 154.5), BRASS, level='deck1_top')
+    s.setExpression('Height', 'Params.standoff2')
+
+# ---------------------------------------------------------------- lower deck
+g_d1 = group('Lower_deck')
+box('Jetson_OrinNano_case', g_d1, (95, 120, 55), (-94.5, 0, 141.5), '#2c3138', level='deck1_top')
+cyl('Jetson_fan', g_d1, 25, 1, (-94.5, 0, 169.5), '#121518', level='deck1_top')
+box('BuckBoost_Jetson', g_d1, (60, 40, 2), (5, 105, 115), PCB_BLUE, level='deck1_top')
+box('BuckBoost_heatsink', g_d1, (16, 22, 14), (19, 105, 123), '#b9bfc5', level='deck1_top')
+cyl('BuckBoost_inductor', g_d1, 10, 10, (-9, 105, 121), '#30343a', level='deck1_top')
+box('Reg_5V', g_d1, (45, 30, 2), (-55, 105, 115), PCB_BLUE, level='deck1_top')
+cyl('Reg_5V_inductor', g_d1, 7, 7, (-64, 105, 119.5), '#30343a', level='deck1_top')
+# FSW4-05T-NT 4-channel fuse + switch block: 80 x 61 x 47 mm overall (incl. toggles), 4 mm mounting holes
+# (hole spacing TBD). Body height and toggle/terminal positions below are estimated from the product photo.
+g_fsw = group('FuseSwitch_FSW4_05T_NT', g_d1)
+box('FSW4_body', g_fsw, (80, 61, 30), (0, -105, 129), '#1c1e22', level='deck1_top')
+for i, x in enumerate((-27, -9, 9, 27)):
+    cyl(f'FSW4_toggle_{i + 1}', g_fsw, 1.6, 17, (x, -92, 152.5), '#c9ced3', level='deck1_top')
+    box(f'FSW4_out_term_{i + 1}', g_fsw, (10, 12, 8), (x, -122, 148), '#e8902c', level='deck1_top')
+box('FSW4_in_pos', g_fsw, (8, 12, 8), (-34, -122, 148), '#c23a3a', level='deck1_top')
+box('FSW4_in_neg', g_fsw, (8, 12, 8), (-34, -108, 148), '#2f5fd0', level='deck1_top')
+
+# SO-ARM101 follower arm at the FRONT of the lower deck, estimated parked pose, facing forward.
+# Published size 111 x 173 x 532 mm, ~0.7 kg (seller data); base footprint and link sizes are estimates (TBD).
+g_arm = group('SO_ARM101', g_d1)
+BX, BY, PLA = 95, 0, '#e9e6df'
+box('Arm_base_plate', g_arm, (90, 100, 8), (BX, BY, 118), PLA, level='deck1_top')
+box('Arm_base_pan', g_arm, (60, 70, 40), (BX - 5, BY, 142), '#25282c', level='deck1_top')
+box('Arm_upper', g_arm, (30, 40, 110), (BX - 20, BY, 215), PLA, level='deck1_top', rot=((0, 1, 0), -20))
+box('Arm_forearm', g_arm, (100, 35, 30), (BX + 5, BY, 260), PLA, level='deck1_top')
+box('Arm_wrist', g_arm, (30, 35, 40), (BX + 55, BY, 235), '#25282c', level='deck1_top')
+box('Arm_gripper', g_arm, (25, 30, 60), (BX + 60, BY, 195), PLA, level='deck1_top')
+
+# ---------------------------------------------------------------- sensor post (centre line, front edge of top deck)
+g_post = group('Sensor_post')
+box('Post_upright', g_post, (14, 40, 131), (-55, 0, 264.5), BRACKET, level='deck2_top')
+box('LD2450_radar', g_post, (4, 44, 15), (-46, 0, 288), '#1f3a5c', level='deck2_top')
+box('RealSense_D435', g_post, (25, 90, 25), (-32.5, 0, 312), '#a8adb3', level='deck2_top', rot=((0, 1, 0), 15))
+box('RealSense_D435_face', g_post, (1, 84, 19), (-19.9, 0, 308.6), '#0c0d0f', level='deck2_top', rot=((0, 1, 0), 15))
+box('LD06_plate', g_post, (50, 50, 3), (-55, 0, 331.5), BRACKET, level='deck2_top')
+cyl('LD06_lidar', g_post, 19.5, 34.8, (-55, 0, 350.4), '#3a3e44', level='deck2_top')
+
+# ---------------------------------------------------------------- top deck
+g_d2 = group('Top_deck')
+box('Breadboard_830', g_d2, (55, 165, 9.5), (-91.5, 0, 203.75), '#f1f1ea', level='deck2_top')
+box('ESP32_S3_Pico', g_d2, (21, 51, 4), (-91.5, 15, 210.5), '#22303a', level='deck2_top')
+box('Level_shifter_LS1', g_d2, (13, 16, 3), (-91.5, -25, 210), '#b23a3a', level='deck2_top')
+box('MPU6050', g_d2, (16, 21, 2), (-91.5, -55, 209.5), PCB_BLUE, level='deck2_top')
+box('TFT_2in4', g_d2, (72, 52, 2.5), (0, -95, 200.25), '#b43b35', level='deck2_top')
+box('TFT_screen', g_d2, (56, 40, 1), (0, -97, 202), '#0f2a35', level='deck2_top')
+
+# ---------------------------------------------------------------- rear
+g_rear = group('Rear')
+box('Sonar_bracket', g_rear, (12, 45, 8), (-142, 22, 203), BRACKET, level='deck2_top')
+box('HCSR04_sonar', g_rear, (2, 45, 20), (-147, 22, 217), PCB_BLUE, level='deck2_top')
+cyl('HCSR04_tx', g_rear, 8, 12, (-154, 35, 217), '#c7cbcf', axis='x', level='deck2_top')
+cyl('HCSR04_rx', g_rear, 8, 12, (-154, 9, 217), '#c7cbcf', axis='x', level='deck2_top')
+box('ToF_bracket', g_rear, (12, 26, 8), (-142, -30, 203), BRACKET, level='deck2_top')
+box('VL53L5CX', g_rear, (2, 25.4, 25.4), (-149, -30, 220), '#c0392b', level='deck2_top', rot=((0, 1, 0), -20))
+box('Cliff_arm', g_rear, (66, 10, 3), (-123, 118, 108), BRACKET, level='deck1_top')
+box('Cliff_drop', g_rear, (3, 10, 84), (-156.5, 118, 67), BRACKET)
+box('Rear_cliff_sensor', g_rear, (14, 20, 7), (-150, 118, 21.5), '#1d1f22')
+
+# ---------------------------------------------------------------- fields of view (not parametric)
+g_fov = group('Fields_of_view')
+
+
+def pyramid(name, apex, f, u, h_deg, v_deg, length, color):
+    A, F, U = V(*apex), V(*f).normalize(), V(*u).normalize()
+    R = F.cross(U).normalize()
+    U = R.cross(F).normalize()
+    th, tv = math.tan(math.radians(h_deg)), math.tan(math.radians(v_deg))
+    corners = [A + (F + R * (a * th) + U * (b * tv)) * length for a, b in ((1, 1), (-1, 1), (-1, -1), (1, -1))]
+    faces = [Part.Face(Part.makePolygon([A, corners[i], corners[(i + 1) % 4], A])) for i in range(4)]
+    faces.append(Part.Face(Part.makePolygon(corners + [corners[0]])))
+    o = doc.addObject('Part::Feature', name)
+    o.Shape = Part.makeSolid(Part.makeShell(faces))
+    g_fov.addObject(o)
+    COLORS.append((o, hexrgb(color), 85))
+
+
+s15, c15 = math.sin(math.radians(15)), math.cos(math.radians(15))
+pyramid('FOV_D435_depth', (-19.4, 0, 308.5), (c15, 0, -s15), (s15, 0, c15), 43.5, 29, 385, '#1fa3a8')
+pyramid('FOV_LD2450', (-44, 0, 288), (1, 0, 0), (0, 0, 1), 60, 12, 450, '#e0a030')
+pyramid('FOV_sonar', (-160, 22, 217), (-1, 0, 0), (0, 0, 1), 15, 15, 400, '#3d7be0')
+s20, c20 = math.sin(math.radians(20)), math.cos(math.radians(20))
+pyramid('FOV_VL53L5CX', (-150.5, -30, 220), (-c20, 0, -s20), (-s20, 0, c20), 22.5, 22.5, 300, '#d0508a')
+pyramid('FOV_rear_cliff', (-150, 118, 18), (0, 0, -1), (1, 0, 0), 12, 12, 17, '#e05050')
+scan = doc.addObject('Part::Feature', 'FOV_LD06_scan_plane')
+scan.Shape = Part.makeCylinder(700, 0.5, V(-55, 0, 355))
+g_fov.addObject(scan)
+COLORS.append((scan, hexrgb('#8a63d2'), 90))
+
+doc.recompute()
+
+# ---------------------------------------------------------------- appearance (GUI only)
+if GUI:
+    import FreeCADGui as Gui
+    for obj, rgb, transp in COLORS:
+        vo = obj.ViewObject
+        if vo is None:
+            continue
+        if rgb is None:
+            vo.Visibility = False
+            continue
+        vo.ShapeColor = rgb
+        vo.Transparency = transp
+    for o in (deck1, deck2):
+        o.ViewObject.Transparency = 60
+    view = Gui.ActiveDocument.ActiveView
+    view.viewIsometric()
+    Gui.SendMsgToActiveView('ViewFit')
+
+out = os.environ.get('JETCAR_FCSTD_OUT')
+if out:
+    doc.saveAs(out)
+    if GUI:
+        import FreeCADGui as Gui
+        Gui.getMainWindow().close()

@@ -16,7 +16,8 @@ else
     exit 1
 fi
 export ARCH=$(uname -m)
-JETSON_IP="192.168.50.177" # CHANGE THIS to your Jetson's IP address on the network
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"   # repo root, wherever it is cloned
+JETSON_IP="192.168.50.176" # CHANGE THIS to your Jetson's IP address on the network
 echo "computer architecture detected: $ARCH"
 echo "Ubuntu version detected: $(lsb_release -rs)"
 echo "ROS2 distribution selected: $ROS2_DISTRO"
@@ -161,21 +162,23 @@ sudo apt install -y \
    ros-$ROS2_DISTRO-rmw-zenoh-cpp 
    
 
-if [ "$ARCH" = "x86_64" ]; then
-    echo "--- Installing PC/Simulation Packages (x86_64) ---"
-    if [ "$ROS2_DISTRO" = "jazzy" ]; then
-        sudo apt install -y \
-           ros-$ROS2_DISTRO-gz-ros2-control \
-           ros-$ROS2_DISTRO-ros-gz
-    else
-        sudo apt install -y \
-           ros-$ROS2_DISTRO-gazebo-ros2-control \
-           ros-$ROS2_DISTRO-ros-gz \
-           ros-$ROS2_DISTRO-ros-gz-sim \
-           ros-$ROS2_DISTRO-ros-gz-sim-sensors \
-           ros-$ROS2_DISTRO-ros-gz-sim-plugins
-    fi
-elif [ "$ARCH" = "aarch64" ]; then
+# Simulation packages: installed on the PC and on the Jetson, so Gazebo can run on either.
+# On a headless Jetson run: ros2 launch jetcar_sim gazebo.launch.py headless:=true
+echo "--- Installing Simulation Packages ($ARCH) ---"
+if [ "$ROS2_DISTRO" = "jazzy" ]; then
+    sudo apt install -y \
+       ros-$ROS2_DISTRO-gz-ros2-control \
+       ros-$ROS2_DISTRO-ros-gz
+else
+    sudo apt install -y \
+       ros-$ROS2_DISTRO-gazebo-ros2-control \
+       ros-$ROS2_DISTRO-ros-gz \
+       ros-$ROS2_DISTRO-ros-gz-sim \
+       ros-$ROS2_DISTRO-ros-gz-sim-sensors \
+       ros-$ROS2_DISTRO-ros-gz-sim-plugins
+fi
+
+if [ "$ARCH" = "aarch64" ]; then
     echo "--- Installing Jetson/Robot Packages (aarch64) ---"
     sudo apt install -y \
        ros-$ROS2_DISTRO-isaac-ros-nvblox \
@@ -202,11 +205,11 @@ cat << EOF >> "$BASHRC"
 # Jetcar Environment Configuration
 # some more of my aliases
 # 1. Shortcut to source the workspace (sdev)
-REPO_DIR="\$HOME/Jetcar"
+REPO_DIR="$REPO_DIR"
 ROS2_DISTRO="$ROS2_DISTRO" # Assuming you're on a 22.04 base. If 24.04, change to "jazzy"
 
 alias vv='source $REPO_DIR/.venv/bin/activate' # activate virtual environment 
-alias sdev='source ~/Jetcar/install/setup.bash && echo "sourced install/setup.bash" '
+alias sdev='source \$REPO_DIR/install/setup.bash && echo "sourced install/setup.bash" '
 alias sros='source /opt/ros/$ROS2_DISTRO/setup.bash'
 alias rlgaz='ros2 launch jetcar_sim gazebo.launch.py'
 
@@ -216,7 +219,7 @@ jl() {
    if [ -z "\$1" ]; then
      echo "Usage: jl <launch_file>"
      return 1
-   elif [ ! -f "~/Jetcar/src/jetcar_bringup/launch/\$1" ]; then
+   elif [ ! -f "\$REPO_DIR/src/jetcar_bringup/launch/\$1" ]; then
      echo "Warning: '\$1' not found in jetcar_bringup/launch/"
      echo "Running anyway in case it's a system file..."
      ros2 launch jetcar_bringup "\$@"
@@ -229,8 +232,8 @@ jl() {
 #alias cb='colcon build --symlink-install'
 
 cb() {
-   curr_dir=$(pwd)
-   cd $HOME/Jetcar
+   local curr_dir=\$(pwd)
+   cd "\$REPO_DIR" || return 1
    if colcon build --symlink-install "\$@" --cmake-args -DCMAKE_CXX_FLAGS="-include pthread.h"; then
      source install/setup.bash
      echo "Build success and sourced"
@@ -238,7 +241,7 @@ cb() {
      echo "Build failed"
    fi
    # go back to previous dir
-   cd "$curr_dir"
+   cd "\$curr_dir"
 }
 
 alias killros='
@@ -247,6 +250,7 @@ alias killros='
   pkill -INT -f "ros2 launch";
   pkill -INT -f "_node";
   pkill -INT -f "gzserver";
+  pkill -INT -f "gz sim";
   
   # 2. Wait 3 seconds for them to release ports and hardware
   sleep 3;
@@ -256,6 +260,7 @@ alias killros='
   pkill -9 -f "_node";
   pkill -9 -f "gzserver";
   pkill -9 -f "gzclient";
+  pkill -9 -f "gz sim";
   echo "All ROS 2 and Gazebo processes terminated."
 '
 
@@ -307,7 +312,7 @@ Description=Zenoh Router for ROS 2 (rmw_zenoh_cpp)
 After=network.target
 
 [Service]
-ExecStart=/bin/bash -c "source /home/jeevan/Jetcar/.venv/bin/activate && ros2 run rmw_zenoh_cpp rmw_zenohd"
+ExecStart=/bin/bash -c "source /opt/ros/$ROS2_DISTRO/setup.bash && exec ros2 run rmw_zenoh_cpp rmw_zenohd"
 Restart=always
 RestartSec=3
 
@@ -322,9 +327,9 @@ Description=Zenoh Router for ROS 2 (rmw_zenoh_cpp)
 After=network.target
 
 [Service]
-ExecStart=/bin/bash -c "source \$HOME/Jetcar/.venv/bin/activate && \
+ExecStart=/bin/bash -c "source /opt/ros/$ROS2_DISTRO/setup.bash && \
                         export ZENOH_CONFIG_OVERRIDE='connect/endpoints=[\"tcp/${JETSON_IP}:7447\"]' && \
-                        ros2 run rmw_zenoh_cpp rmw_zenohd"
+                        exec ros2 run rmw_zenoh_cpp rmw_zenohd"
 
 Restart=always
 RestartSec=3

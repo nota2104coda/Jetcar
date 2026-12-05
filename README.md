@@ -44,7 +44,7 @@ see scripts/setup-repo.sh
   **Develop ESP32S3-Pico code in** `src/mcu/esp32-PlatformIO/`
   **Common microcontroller library files** `src/mcu/include/`
   **Define custom ROS messages in** `src/robot_msgs/msg/` and build with `colcon build`
-  **Access foxglove visualisation** `ws://192.168.50.177:8765` or your chosen IP address. configure this in the foxglove node. You can use docs/jetcar-foxglove-layout.json in foxglove as a layout import
+  **Access foxglove visualisation** `ws://192.168.50.176:8765` or your chosen IP address. configure this in the foxglove node. You can use docs/jetcar-foxglove-layout.json in foxglove as a layout import
   **Define pins for MCU in** `libs/arduino/RobotCarPinDefinitionsAndMore.h`
   **Define robot urdf** in `src/jetcar_real/urdf`
 
@@ -59,22 +59,34 @@ source install/setup.bash
 ros2 launch jetcar_bringup real_robot.launch.py
 ```
 
-5. **To launch the distributed simulation**
-For a distributed setup (Gazebo physics on PC, Nav2/HMI on Jetson):
+5. **To launch the simulation on one machine (PC or Jetson)**
+`scripts/setup-env.sh` installs Gazebo on both the PC and the Jetson. In two terminals:
+```bash
+source install/setup.bash
+ros2 launch jetcar_sim gazebo.launch.py        # add headless:=true on a Jetson without a display
+```
+```bash
+source install/setup.bash
+ros2 launch jetcar_bringup sim_robot.launch.py
+```
+`sim_robot.launch.py` starts the HMI, Nav2 and the Foxglove bridge (Isaac ROS VSLAM/nvblox are currently commented out). Gazebo and Nav2 together are heavy for the 8 GB Orin Nano; watch `tegrastats`.
+
+6. **To launch the distributed simulation**
+Same two launch files, split across machines (Gazebo physics on PC, Nav2/HMI on Jetson). Both machines need the Zenoh router service from `scripts/setup-env.sh` running (the PC's router connects to `JETSON_IP`).
 **On PC:**
 ```bash
 source install/setup.bash
-ros2 launch jetcar_sim pc_gazebo.launch.py
+ros2 launch jetcar_sim gazebo.launch.py
 ```
 **On Jetson Orin Nano:**
 ```bash
 source install/setup.bash
-ros2 launch jetcar_bringup jetson_sim_nav.launch.py
+ros2 launch jetcar_bringup sim_robot.launch.py
 ```
 
 ## Diagrams
 See `docs/designs/wiring/wiring-withEsp32.fzz` for wiring layouts. 
-See `docs/designs/architecture.md` for system and software architecture diagrams (Mermaid format). TODO: Needs update for ROS2 node diagram considering Isaac
+See `specs/architecture.md` for system and software architecture diagrams (Mermaid format). TODO: Needs update for ROS2 node diagram considering Isaac and for Roomba
 
 ## Next Steps
 **MCU**

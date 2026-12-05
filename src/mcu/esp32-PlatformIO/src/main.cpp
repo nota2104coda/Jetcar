@@ -37,11 +37,11 @@ yaay*/
 
 //follow metric system everywhere except for distance/speed/acceleration are in cm. angles in rad, angular velocity in rad/s
 
-#include "/home/jeevan/Jetcar/src/mcu/include/CarConfigurations.h"
-#include "/home/jeevan/Jetcar/src/mcu/include/RobotCarPinDefinitionsAndMore.h"
-#include "/home/jeevan/Jetcar/src/mcu/include/CliffSensor.h"
-#include "/home/jeevan/Jetcar/src/mcu/include/PCA9685_AWDDriver.h"
-#include "/home/jeevan/Jetcar/src/mcu/include/stateMachines.h"
+#include "../../include/CarConfigurations.h"
+#include "../../include/RobotCarPinDefinitionsAndMore.h"
+#include "../../include/CliffSensor.h"
+#include "../../include/PCA9685_AWDDriver.h"
+#include "../../include/stateMachines.h"
 
 CliffSensor frontCliff(PIN_FRONT_CLIFF);
 CliffSensor rearCliff(PIN_REAR_CLIFF);
