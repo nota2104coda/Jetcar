@@ -118,7 +118,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
 
 ## Phase 3: C++ sensors (no ROS publishing)
 
-- [ ] 3.1 Load the model files and run physics in C++
+- [x] 3.1 Load the model files and run physics in C++
   - Files: `src/jetcar_mujoco/src/model_loader.{hpp,cpp}` (loads `model.xml` and parses `sensors.yaml` with yaml-cpp),
     `test/test_model_loader.cpp` (gtest)
   - Done when the gtests pass: a model built by 2.5 loads; the sensor config matches `sensors.yaml`; 1 s of stepping
@@ -126,7 +126,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: unit test
   - Requirements: MJSIM-1.3, MJSIM-2.1
 
-- [ ] 3.2 Ray sensors: lidar and sonars
+- [x] 3.2 Ray sensors: lidar and sonars
   - Files: `src/jetcar_mujoco/src/ray_sensors.{hpp,cpp}`, `test/test_ray_sensors.cpp` (gtest)
   - Steps: cast with `mj_multiRay` from the lidar and sonar sites, excluding geom group 3. Angle increment
     `(max − min)/(samples − 1)`; out of range gives +inf. Fill a `sensor_msgs::msg::LaserScan` (no publishing yet).
@@ -138,7 +138,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: unit test
   - Requirements: MJSIM-4.1, MJSIM-4.2
 
-- [ ] 3.3 IMU, odometry and joint-state readers
+- [x] 3.3 IMU, odometry and joint-state readers
   - Files: `src/jetcar_mujoco/src/state_sensors.{hpp,cpp}`, `test/test_state_sensors.cpp` (gtest)
   - Steps: fill `Imu` (world orientation, gyro, accelerometer at `imu_link`), `Odometry` (ground-truth pose, twist in
     the body frame) and `JointState` (wheel position, velocity, effort) messages.
@@ -149,7 +149,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: unit test
   - Requirements: MJSIM-1.1, MJSIM-4.2
 
-- [ ] 3.4 EGL context and camera renderer
+- [x] 3.4 EGL context and camera renderer
   - Files: `src/jetcar_mujoco/src/egl_context.{hpp,cpp}`, `src/camera_renderer.{hpp,cpp}`, `test/test_cameras.cpp` (gtest)
   - Steps:
     - EGL context on the first EGL device that initialises, no vendor named (as in the task 1.2 spike).
