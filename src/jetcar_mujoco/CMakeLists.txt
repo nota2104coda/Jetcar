@@ -16,6 +16,7 @@ find_package(rosgraph_msgs REQUIRED)
 find_package(yaml_cpp_vendor REQUIRED)
 find_package(yaml-cpp REQUIRED)
 find_package(OpenGL REQUIRED COMPONENTS OpenGL EGL)
+find_package(glfw3 REQUIRED)
 
 # MuJoCo comes from the pip package in the sim venv (scripts/setup-mujoco-venv.sh), so the Python
 # model builder and this C++ node always use the same MuJoCo version.
@@ -46,8 +47,8 @@ target_link_libraries(jetcar_mujoco_core PUBLIC mujoco::mujoco yaml-cpp::yaml-cp
   ${sensor_msgs_TARGETS} ${nav_msgs_TARGETS})
 set_target_properties(jetcar_mujoco_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-add_executable(mujoco_sim_node src/sim_node.cpp)
-target_link_libraries(mujoco_sim_node jetcar_mujoco_core rclcpp::rclcpp)
+add_executable(mujoco_sim_node src/sim_node.cpp src/viewer.cpp)
+target_link_libraries(mujoco_sim_node jetcar_mujoco_core glfw rclcpp::rclcpp ${std_msgs_TARGETS} ${rosgraph_msgs_TARGETS})
 # Find libmujoco at run time without LD_LIBRARY_PATH
 set_target_properties(mujoco_sim_node PROPERTIES INSTALL_RPATH "${MUJOCO_PKG_DIR}" BUILD_RPATH "${MUJOCO_PKG_DIR}")
 

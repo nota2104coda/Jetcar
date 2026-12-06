@@ -1,4 +1,10 @@
-# Parameters for mujoco_sim_node (specs/mujoco-sim/design.md). Filled in from task 4.1.
+# Parameters for mujoco_sim_node (specs/mujoco-sim/design.md, components 3 and 4).
+# model_dir is set by mujoco.launch.py to the directory the model builder wrote.
 mujoco_sim_node:
   ros__parameters:
-    use_sim_time: false
+    use_sim_time: false      # this node is the /clock source
+    render_always: false     # true: render cameras even with no image subscriber
+    enable_depth: true
+    enable_infra1: true      # infra cameras on by default, for Isaac ROS Visual SLAM
+    enable_infra2: true
+    headless: true           # false: open the viewer window (mujoco.launch.py sets it from DISPLAY)

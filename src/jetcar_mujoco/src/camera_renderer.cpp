@@ -79,6 +79,8 @@ void CameraRenderer::render_camera(const mjData* d, int cam, bool depth) {
   // mjv_updateScene only reads the state; it takes non-const mjData for historical reasons
   mjv_updateScene(m_, const_cast<mjData*>(d), &opt_, &pert_, &cam_, mjCAT_ALL, &scn_);
   const mjrRect rect{0, 0, width_, height_};
+  // Re-bind every time: the viewer may share this GL context and draw to its window in between
+  mjr_setBuffer(mjFB_OFFSCREEN, &con_);
   mjr_render(rect, &scn_, &con_);
   mjr_readPixels(rgb_.data(), depth ? depth_.data() : nullptr, rect, &con_);
 }

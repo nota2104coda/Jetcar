@@ -140,7 +140,7 @@ flowchart LR
   - The lidar is cast from the `ld06_lidar` site, which has the URDF's −90° yaw.
   - Angle increment is `(max − min) / (samples − 1)`, as in Gazebo.
 - **Input:** `/effort_controller/commands` (std_msgs/Float64MultiArray, 4 values) sets `data.ctrl`.
-  - A message without exactly 4 values is rejected with a throttled warning.
+  - A message without exactly 4 values, or with a non-finite value, is rejected with a throttled warning.
   - If no command arrives for 0.5 s of sim time, efforts go to 0 (see Timing & safety).
 - **Real-time factor:**
   - Measured over a sliding 10 s window and logged every 10 s.
@@ -189,10 +189,14 @@ flowchart LR
 
 ### 5. Viewer  (serves MJSIM-7.2)
 - **Location:** `src/viewer.{hpp,cpp}`.
-- When `headless:=false`, the node opens a GLFW window (1280×720) and draws the free camera into it at
-  30 Hz, between physics ticks.
+- When `headless:=false`, the node opens a GLFW window (1280×720) and draws into it at 30 Hz (wall clock),
+  between physics ticks. Its camera tracks `base_link`, starting behind the robot, so it follows the robot
+  during teleop. Vsync is off, so drawing never blocks the sim loop.
+- The window's GL context replaces the EGL context, and the camera renderer re-binds its offscreen
+  buffer before every render, since the viewer draws to the window in between.
 - Controls: mouse drag to orbit, right-drag to pan, scroll to zoom, as in MuJoCo's sample viewer.
-- Closing the window doesn't stop the sim; it carries on headless.
+- Closing the window doesn't stop the sim; it carries on headless. The window is hidden rather than
+  destroyed, because its GL context still renders the cameras.
 - The `headless` default is the same as `gazebo.launch.py`: true when `DISPLAY` is unset.
 
 ### 6. Launch file `mujoco.launch.py`  (serves MJSIM-1.3, MJSIM-7)
@@ -281,7 +285,8 @@ Hardware it relies on:
 | Falling behind | sim time slows, no steps dropped | MJSIM-5.3; warn when real-time factor < 0.95 |
 
 **Failure modes:**
-- **Physics instability** (NaN or a MuJoCo warning): reset the robot to its spawn pose and log an error.
+- **Physics instability** (NaN, or a MuJoCo bad-qpos/qvel/qacc warning): reset the robot to its spawn pose and log an error.
+  MuJoCo itself zeroes any control above 1e10 (a warning, no reset).
   Sim time keeps increasing, so Nav2 never sees a clock jump backwards.
 - **No GL context:** exit with an error (component 4).
 - **Unsupported SDF geometry:** exit with an error (component 2).
@@ -398,6 +403,21 @@ Efforts made as `sim_mcu_node` makes them; no contact tuning was needed.
 | 360° tank turn | centre moved < 5 cm (pass) |
 | Drive into box1 at full effort | stops at the face, penetration < 5 mm (pass) |
 | Top speed at full effort (4 Nm/wheel) | MuJoCo 0.454 m/s; Gazebo 0.416 m/s (`/gz/odom`, same `sim_mcu_node` path), MuJoCo about 9 % faster |
+
+### Phase 4 node (PC, 2026-12-06)
+`mujoco_sim_node` with the full room, `ROS_DOMAIN_ID=42`, GTX 1050.
+
+| Check | Result |
+|---|---|
+| Topic rates | `/clock` 100 Hz in exact 10 ms steps; `/gz/odom`, `/gz/imu`, `/joint_states` 50 Hz; `/scan` 10 Hz; sonars 5 Hz; cameras and `camera_info` 15 Hz |
+| Types and frames | All 16 topics have the types and frame IDs in the output table (the side-by-side check against a Gazebo run is task 5.2) |
+| Driving | `[2,2,2,2]` for 2 s: 0.44 m forward; a 3-value command is ignored with a warning |
+| Watchdog | Efforts 0 at +0.51 s of sim time after the last command (0.5 s + up to 20 ms sampling); robot below 1 cm/s at +0.55 s |
+| Instability | Efforts of 1e9 N·m: robot reset to spawn, error logged, `/clock` kept increasing |
+| Render on demand | No image subscriber: 0 renders per 10 s; all 4 subscribed: 45 renders/s (3 per frame, colour and depth shared) |
+| `enable_infra1:=false` | No infra1 topics at all |
+| Real-time factor | 1.001 idle; 0.999 rendering all cameras; 0.975 with the viewer open and all cameras rendering |
+| CPU starved (node + 8 busy loops pinned to one core) | Factor 0.82, then 0.50, with the warning; `/clock` advanced in 1238 steps of exactly 10 ms, none skipped |
 
 ## Open questions
 - [x] **REQ-050:** approved and added to section 1 of specs/requirements.md (user, 2026-12-05).

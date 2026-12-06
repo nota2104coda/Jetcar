@@ -167,7 +167,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
 
 ## Phase 4: C++ ROS node
 
-- [ ] 4.1 Sim node core: loop, clock, effort input with watchdog, state topics
+- [x] 4.1 Sim node core: loop, clock, effort input with watchdog, state topics
   - Files: `src/jetcar_mujoco/src/sim_node.cpp`, `config/mujoco_sim.yaml`
   - Steps:
     - A 10 ms wall-clock loop: `spin_some`, then 5 physics steps.
@@ -184,7 +184,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (PC)
   - Requirements: MJSIM-1.1, MJSIM-1.2, MJSIM-5.1, MJSIM-4.2
 
-- [ ] 4.2 Publish ray sensors and cameras from the node
+- [x] 4.2 Publish ray sensors and cameras from the node
   - Files: `sim_node.cpp`
   - Steps:
     - Publish `/scan` (10 Hz), `/gz/range/front_scan` and `/gz/range/rear_scan` (5 Hz).
@@ -197,7 +197,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (PC)
   - Requirements: MJSIM-1.1, MJSIM-4.1, MJSIM-4.2, MJSIM-4.3, MJSIM-4.5
 
-- [ ] 4.3 Real-time factor: measuring and falling behind
+- [x] 4.3 Real-time factor: measuring and falling behind
   - Files: `sim_node.cpp`
   - Steps: measure the real-time factor over a 10 s window and log it every 10 s. Warn when it's below
     0.95. Never drop physics steps.
