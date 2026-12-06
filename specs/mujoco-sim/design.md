@@ -217,6 +217,7 @@ flowchart LR
     the system numpy and the ROS Python packages.
   - If the venv is missing, the launch fails with a message pointing to `scripts/setup-mujoco-venv.sh`.
   - It's kept outside the repo so moving the repo can't break it.
+- **Model directory:** a fresh `/tmp/jetcar_mujoco_model_*` per launch (a few kB), so two launches never share files.
 - **Usage:** `ros2 launch jetcar_mujoco mujoco.launch.py [headless:=true]`, then `sim_robot.launch.py`
   as today, on the same machine or on the other machine through Zenoh.
 
@@ -419,12 +420,62 @@ Efforts made as `sim_mcu_node` makes them; no contact tuning was needed.
 | Real-time factor | 1.001 idle; 0.999 rendering all cameras; 0.975 with the viewer open and all cameras rendering |
 | CPU starved (node + 8 busy loops pinned to one core) | Factor 0.82, then 0.50, with the warning; `/clock` advanced in 1238 steps of exactly 10 ms, none skipped |
 
+### Task 5.2 interface parity (PC, 2026-12-06)
+Recorded with `test/integration/check_parity.py`, each simulator launched on its own (`gazebo.launch.py` or
+`mujoco.launch.py`, headless), driving through `sim_mcu_node`.
+
+| Difference | Gazebo | MuJoCo | Intended? |
+|---|---|---|---|
+| Camera image and `camera_info` frame IDs | `camera_binoc` | `camera_{color,depth,infra1,infra2}_optical_frame` | Yes (MJSIM-1.1, Isaac VSLAM) |
+| `/camera/camera/depth/camera_info` | absent | published | Yes |
+| Infra1/2 images and `camera_info` | topics exist, no messages | published | Yes (MJSIM-4.3) |
+| `/controller_manager/*`, `/dynamic_joint_states`, `/diagnostics`, `*/transition_event` | present | absent | Yes: no ros2_control in MuJoCo |
+| `/model/jetcar/sensor/*/{compressed,compressedDepth,theora,zstd}` | present (image_bridge transports) | absent | Yes: nothing uses them, including the Foxglove layout |
+| `/joint_states` frame ID | `base_link` | was empty | No: fixed to `base_link` |
+
+All other topics (`/clock`, `/scan`, `/gz/odom`, `/gz/imu`, `/gz/range/*`, `/joint_states`, `/mcu/*`, `/tf`,
+`/tf_static`, `/robot_description`, `/esc_telemetry`) have the same types and frame IDs.
+
+Driving through `sim_mcu_node` (`/cmd_vel_manual`):
+
+| Command | Gazebo | MuJoCo |
+|---|---|---|
+| Turn in place, wz 0.5 rad/s for 4 s | 0.86 rad/s, drifted 0.12 m | 1.19 rad/s, drifted 0.01 m |
+| Forward, vx 0.3 m/s for 3 s | 0.089 m/s | 0.128 m/s |
+
+### Task 5.3 headless sensors (Jetson, 2026-12-06)
+`mujoco.launch.py headless:=true` over SSH (no display), `ROS_DOMAIN_ID=42`, one subscriber on every topic for 30 s.
+Every sensor topic was within 1 % of nominal: `/clock` 100 Hz; `/gz/odom`, `/gz/imu`, `/joint_states` 50 Hz;
+`/scan` 10 Hz; sonars 5 Hz; all 4 images and `camera_info` 15 Hz. Images 424×240: `rgb8`, `32FC1`, `mono8`, `mono8`.
+Rendering on "NVIDIA Tegra Orin (nvgpu)/integrated"; `tegrastats` GR3D 0 % with no image subscriber, 3–14 % while rendering.
+Real-time factor 0.997–1.001. (This SSH session used the default RMW; task 5.4 ran with Zenoh.)
+
+### Task 5.4 resource budget (Jetson, 2026-12-06)
+`mujoco.launch.py headless:=true` plus `sim_robot.launch.py` (Nav2, SLAM, EKF, HMI, foxglove_bridge), with
+`rmw_zenoh_cpp`, as used day to day. A plain image subscriber stood in for the Foxglove image panel (it causes the
+same rendering). CPU averaged over 60 s from `/proc`; "sim" = the processes `mujoco.launch.py` starts
+(`sim_robot.launch.py`'s own `robot_state_publisher`, 3.9 %, belongs to the stack, not the sim).
+
+| | CPU (% of one core) | RSS | PSS | Real-time factor | GR3D |
+|---|---|---|---|---|---|
+| Gazebo + bridges (baseline above) | ~70 | ~1.1 GB | – | – | 0–6 % |
+| MuJoCo, colour image subscribed | **25.1** (sim node 14.9, `sim_mcu_node` 5.6, RSP 4.6) | **240 MB** | 125 MB | 1.000 | avg 0.9 %, max 4 % |
+| MuJoCo, all 4 image streams subscribed | **34.6** (sim node 24.3, `sim_mcu_node` 5.7, RSP 4.6) | 246 MB | 129 MB | 0.992–0.997 | avg 5.4 %, max 9 % |
+
+Both meet MJSIM-6 (≤ 35 %, ≤ 400 MB, real-time factor ≥ 0.95), the all-streams case only just. The rest of the stack
+for reference (5 s sample): foxglove_bridge 12 %, EKF 7 %, controller_server 7 %, slam_toolbox 7 %, planner 3 %.
+
+### Task 5.5 Foxglove (Jetson, user, 2026-12-06)
+With the 5.4 setup, the user confirmed in Foxglove: teleop drives the robot, the camera panels show images, and
+Nav2 works, with no changes to `sim_robot.launch.py`, the Nav2 parameters or the Foxglove layout.
+
 ## Open questions
 - [x] **REQ-050:** approved and added to section 1 of specs/requirements.md (user, 2026-12-05).
 - [x] **Cliff sensors:** deferred until the sim has worlds with stairs or drops (user, 2026-12-05). See component 9.
 - [x] **Camera frame IDs:** optical frames from the start, for Isaac VSLAM (user, 2026-12-05). MJSIM-1.1 updated; see components 4 and 8.
 - [ ] Real D435 colour-sensor offset from the depth origin, for `camera_color_frame` (component 8). Use 0 for now; take the real value from the D435 datasheet or the RealSense driver's TF when the camera is connected.
 - [ ] For later VSLAM work, not this feature: `sim_robot.launch.py` sets Isaac VSLAM `input_imu_frame_rate: 200`, but the sim IMU, like Gazebo's, runs at 50 Hz.
-- [ ] Does `mujoco` 4.1 install and run against the system numpy 1.26? Checked in task 1. If not, the venv gets its own numpy, and ROS message conversion has to be checked with it.
-- [ ] Gazebo's `OdometryPublisher`: is the pose relative to the world or to the spawn pose, and is the twist in the body frame? The spawn is at the origin, so only the 0.1 m height could differ. Check against a Gazebo recording in the MJSIM-1.1 test.
-- [ ] PC rendering: the GTX 1050 under Optimus with EGL is not yet tested. Fallback is the Intel GPU.
+- [x] Does `mujoco` 4.1 install and run against the system numpy 1.26? Yes (task 1.1): the venv pins numpy to the system 1.26.4. Checked in task 1.
+- [x] Gazebo's `OdometryPublisher`: is the pose relative to the world or to the spawn pose, and is the twist in the body frame? Answered in task 5.2: both simulators report the pose at the origin with z ≈ 0 once the robot rests at spawn, and the twist in the body frame (vx > 0, vy ≈ 0 while driving forward at any heading). Gazebo's z is always 0 (2-D odometry); MuJoCo's is the true height, which stays within 1 mm of 0 on the flat floor.
+- [x] PC rendering: the GTX 1050 renders through EGL (tasks 3.4 and 4.2).
+- [x] **Low-speed driving differs from Gazebo** (task 5.2): with the same `sim_mcu_node` efforts, MuJoCo drives about 40 % faster at low commands (see *Results*). No tuning: physics parity with Gazebo isn't required, and the robot will move to a different URDF later (user, 2026-12-06).

@@ -219,7 +219,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
 
 ## Phase 5: Launch and integration
 
-- [ ] 5.1 Launch file
+- [x] 5.1 Launch file
   - Files: `src/jetcar_mujoco/launch/mujoco.launch.py`
   - Steps:
     - Arguments: `headless` (default true when there's no `DISPLAY`), `enable_depth`, `enable_infra1`,
@@ -235,8 +235,8 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (PC)
   - Requirements: MJSIM-1.3, MJSIM-1.2
 
-- [ ] 5.2 Interface parity with Gazebo
-  - Files: `test/check_parity.sh` or a short Python script; findings go into design.md
+- [x] 5.2 Interface parity with Gazebo
+  - Files: `test/integration/check_parity.py`; findings go into design.md
   - Steps: run Gazebo and MuJoCo one after the other. Diff `ros2 topic list -t` and each topic's
     `frame_id`; the camera optical frames are the expected difference. Compare the `/gz/odom` convention
     at spawn: pose origin and twist frame (design open question).
@@ -245,7 +245,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (PC)
   - Requirements: MJSIM-1.1
 
-- [ ] 5.3 Headless on the Jetson: sensor rates and cameras
+- [x] 5.3 Headless on the Jetson: sensor rates and cameras
   - Files: none (test only)
   - Steps: over SSH with no display, run `mujoco.launch.py` and check `ros2 topic hz` for 30 s on every
     sensor topic. Check image size and encoding.
@@ -256,7 +256,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (Jetson)
   - Requirements: MJSIM-4.3, MJSIM-4.4, MJSIM-4.6, MJSIM-6.3, MJSIM-7.1
 
-- [ ] 5.4 Full stack on the Jetson: real-time factor and resource budget
+- [x] 5.4 Full stack on the Jetson: real-time factor and resource budget
   - Files: `specs/mujoco-sim/design.md` (*Results*)
   - Steps: run `mujoco.launch.py headless:=true` plus `sim_robot.launch.py` on the Jetson, with the
     Foxglove colour image panel open. Measure for 60 s:
@@ -272,7 +272,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (Jetson)
   - Requirements: MJSIM-5.2, MJSIM-6.1, MJSIM-6.2, MJSIM-6.3, MJSIM-6.4
 
-- [ ] 5.5 Teleop and Nav2 from Foxglove
+- [x] 5.5 Teleop and Nav2 from Foxglove
   - Files: none
   - Steps: with the 5.4 setup, use the existing Foxglove layout:
     - drive with the teleop buttons;

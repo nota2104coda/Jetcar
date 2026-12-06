@@ -98,6 +98,7 @@ TEST_F(StateSensors, WheelJointStates) {
   js.fill(d_.get(), msg);
   ASSERT_EQ(msg.name.size(), 4u);
   EXPECT_EQ(msg.name[0], "joint_wheel_fr");
+  EXPECT_EQ(msg.header.frame_id, "base_link");
   for (size_t i = 0; i < 4; ++i) {
     EXPECT_GT(msg.velocity[i], 0.5) << msg.name[i];     // all wheels roll forward
     EXPECT_NEAR(msg.effort[i], 2.0, 1e-9) << msg.name[i];

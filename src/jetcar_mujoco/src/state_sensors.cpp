@@ -67,6 +67,7 @@ WheelJointStates::WheelJointStates(const mjModel* m, const std::vector<std::stri
 }
 
 void WheelJointStates::fill(const mjData* d, sensor_msgs::msg::JointState& msg) const {
+  msg.header.frame_id = "base_link";  // as ros2_control's joint_state_broadcaster sets it
   msg.name = names_;
   const size_t n = names_.size();
   msg.position.resize(n);
