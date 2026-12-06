@@ -178,6 +178,9 @@ else
        ros-$ROS2_DISTRO-ros-gz-sim-plugins
 fi
 
+# MuJoCo simulator (jetcar_mujoco): its own venv at ~/.venvs/jetcar-mujoco, on the PC and the Jetson
+bash "$REPO_DIR/scripts/setup-mujoco-venv.sh"
+
 if [ "$ARCH" = "aarch64" ]; then
     echo "--- Installing Jetson/Robot Packages (aarch64) ---"
     sudo apt install -y \

@@ -21,10 +21,12 @@ def generate_launch_description():
 
     # headless:=true runs the Gazebo server only (no GUI window), with offscreen rendering so the
     # camera sensors still work. Use it on a Jetson without a display (e.g. over SSH).
+    # Defaults to true when there is no DISPLAY, because the GUI's Qt aborts without one and
+    # takes the whole simulation down with it.
     headless = LaunchConfiguration('headless')
     declare_headless = DeclareLaunchArgument(
-        'headless', default_value='false',
-        description='true: Gazebo server only, no GUI (e.g. on a headless Jetson)')
+        'headless', default_value='false' if os.environ.get('DISPLAY') else 'true',
+        description='true: Gazebo server only, no GUI (default: true when DISPLAY is unset)')
 
     # 1. Gazebo Harmonic
     gz_sim_launch = os.path.join(pkg_ros_gz_sim, 'launch', 'gz_sim.launch.py')

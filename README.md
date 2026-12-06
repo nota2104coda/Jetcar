@@ -63,7 +63,7 @@ ros2 launch jetcar_bringup real_robot.launch.py
 `scripts/setup-env.sh` installs Gazebo on both the PC and the Jetson. In two terminals:
 ```bash
 source install/setup.bash
-ros2 launch jetcar_sim gazebo.launch.py        # add headless:=true on a Jetson without a display
+ros2 launch jetcar_sim gazebo.launch.py        # headless (no GUI) by default when there is no display; force with headless:=true
 ```
 ```bash
 source install/setup.bash

@@ -8,6 +8,7 @@ The single source of *what* the robot must do: whole project, safety, and every 
 | [1. Project](#1-project) | `REQ-xxx` |
 | [2. Safety](#2-safety) | `SR-xx` (hazard analysis: [docs/safety_analysis.md](../docs/safety_analysis.md)) |
 | [3. Roomba 0.1](#3-roomba-01) | `ROOMBA-x` |
+| [4. MuJoCo simulation](#4-mujoco-simulation) | `MJSIM-x` |
 
 ---
 
@@ -43,6 +44,9 @@ motors to do tank turns. It uses its RealSense D435 camera and YOLO to see and i
 
 ### Power management
 - **REQ-040 Power management.** The robot shall start up and shut down from a single user switch, without corrupting the Jetson's storage, and return to its charger when switched off or low on battery.
+
+### Simulation
+- **REQ-050 Simulation.** The robot software shall be testable in simulation, without the physical robot, through the same ROS 2 interfaces as the real robot, on the PC or the Jetson.
 
 ---
 
@@ -225,3 +229,130 @@ The Jetson and MCU keep their existing roles (navigation on the Jetson, realtime
 - [ ] Branch fuse sizes: the drawing has Jetson F2 5 A and arm F4 5 A, both above the 3 A main fuse, so an arm overload could blow F1 and cut the Jetson (ROOMBA-1.8).
 - [ ] Confirm the ROOMBA-10 thresholds: warning 13.6 V, shutdown 13.0 V (13.0 V is already in the wiring note). 14.4 V nominal suggests 4 cells in series, i.e. 3.4 V and 3.25 V per cell; check both against the pack datasheet and the voltage sag under load.
 - [ ] Maximum standby current with the wake switch off (ROOMBA-9.5)?
+
+---
+
+## 4. MuJoCo simulation
+
+Status: APPROVED   <!-- change to APPROVED once reviewed -->
+Design: [mujoco-sim/design.md](mujoco-sim/design.md) · Tasks: [mujoco-sim/tasks.md](mujoco-sim/tasks.md)
+
+### Goal
+Simulate the current 4WD Jetcar in MuJoCo instead of Gazebo, so the whole simulation can run on the
+Jetson Orin Nano next to Nav2 with much less CPU and RAM. Physics runs on the CPU (MuJoCo is fast for
+a single robot); camera images are rendered on the Jetson's GPU through OpenGL/EGL, without a display.
+The MuJoCo sim is a drop-in replacement: the rest of the sim stack (`sim_mcu_node`,
+`sim_robot.launch.py`, Nav2, SLAM, Foxglove) must not need to change.
+
+Baseline measured on the Jetson on 2026-12-05, Gazebo running headless with Nav2: Gazebo server about
+50 % of one core and 930 MB RSS; ROS–Gazebo bridges another 20 % of one core and 170 MB.
+
+### Scope
+**In scope**
+- The current 4WD tank-drive Jetcar (`jetcar_description`), in the existing `room_with_obstacles` world
+- All sensors the Gazebo sim provides today: lidar, IMU, front and rear sonar, colour, depth and
+  infra1/infra2 cameras, wheel joint states, ground-truth odometry, sim clock
+- Running headless on the Jetson, and on the PC (optionally with a viewer window)
+- Measuring CPU, RAM and real-time factor against the Gazebo baseline
+
+**Out of scope (later)**
+- The Roomba platform (after this feature meets its resource targets)
+- GPU physics (MJX / MuJoCo Warp): benchmarked on 2026-12-05 at 71 steps/s for one robot, slower than real time
+- Dynamic test scenarios from docs/safety_analysis.md §5 (rolling ball, injected sensor faults)
+- Removing Gazebo from the repo
+
+### MJSIM-1 Drop-in ROS 2 interface
+**User story:** As a developer, I want the MuJoCo sim to publish and accept the same ROS 2 topics as
+the Gazebo sim, so that `sim_mcu_node`, `sim_robot.launch.py`, Nav2 and my Foxglove layout work unchanged.
+**Acceptance criteria:**
+1. THE sim SHALL publish the same topic names, message types and frame IDs that `gazebo.launch.py`
+   provides today: `/clock`, `/scan`, `/gz/imu`, `/gz/odom`, `/gz/range/front_scan`,
+   `/gz/range/rear_scan`, `/joint_states`, and the colour, depth, infra1 and infra2 image and
+   `camera_info` topics under `/camera/camera/`. Exception: camera images and `camera_info` SHALL use
+   optical frame IDs (z forward, x right, y down, as Isaac ROS Visual SLAM expects), not Gazebo's
+   body frames (user, 2026-12-05).
+2. WHEN wheel efforts are published on `/effort_controller/commands` (4 values, same order as
+   `sim_controllers.yaml`) THE sim SHALL apply them to the matching wheels.
+3. THE sim SHALL start from one launch command, with the same `headless` argument as `gazebo.launch.py`.
+4. WHEN `sim_robot.launch.py` runs against the MuJoCo sim THE robot SHALL be teleoperable from the
+   existing Foxglove layout, and Nav2 SHALL accept and execute a goal, with no change to either.
+**Traces to:** REQ-050, REQ-010, REQ-022
+
+### MJSIM-2 Robot model
+**User story:** As a developer, I want the simulated robot to match the real 4WD car, so that tuning
+done in the sim carries over.
+**Acceptance criteria:**
+1. THE simulated robot SHALL use the dimensions, masses, wheel positions and sensor poses of the
+   current `jetcar_description` model (sim_mode), within 1 mm and 1 g.
+2. WHEN the 4 wheels are driven forward or backward THE robot SHALL move in a straight line, drifting
+   less than 5 % of the distance travelled sideways.
+3. WHEN left and right wheels are driven in opposite directions THE robot SHALL turn on the spot
+   (tank turn), its centre moving less than 5 cm per full turn.
+4. IF the robot drives into a wall or obstacle THEN THE sim SHALL stop it at the contact, not let it pass through.
+**Traces to:** REQ-050, REQ-022
+
+### MJSIM-3 World
+**User story:** As a developer, I want the same room as the Gazebo sim, so that maps and Nav2 results are comparable.
+**Acceptance criteria:**
+1. THE MuJoCo world SHALL contain the walls and obstacles of `room_with_obstacles.sdf` at the same
+   positions and sizes, within 1 cm.
+2. THE robot SHALL spawn at the same pose as in the Gazebo sim.
+**Traces to:** REQ-050
+
+### MJSIM-4 Sensors
+**User story:** As a developer, I want realistic sensor data at the real sensors' rates, so that SLAM,
+Nav2 and perception can be tested in the sim.
+**Acceptance criteria:**
+1. THE lidar SHALL publish a 360° scan at 10 Hz with the range limits and angular resolution of the
+   LD06 model in `jetcar_description`.
+2. THE IMU SHALL publish at 50 Hz, and each sonar at 5 Hz, with the field of view and range limits of
+   their `jetcar_description` models.
+3. THE colour, depth, infra1 and infra2 cameras SHALL each publish 424 × 240 images at 15 Hz, with
+   `camera_info` matching their field of view.
+4. THE camera images SHALL be rendered on the GPU, and SHALL work without a display or X session.
+5. THE infra1, infra2 and depth cameras SHALL each be switchable off at launch, with no output on their topics.
+6. WHILE the sim runs, every sensor topic SHALL stay within 10 % of its nominal rate (measured with `ros2 topic hz` over 30 s).
+**Traces to:** REQ-050, REQ-022, REQ-031, SR-01
+
+### MJSIM-5 Time and real-time factor
+**User story:** As a developer, I want the sim to keep up with real time, so that Nav2 timeouts and
+controller rates behave as on the robot.
+**Acceptance criteria:**
+1. THE sim SHALL publish `/clock`, and all sim topics SHALL be stamped with sim time.
+2. WHILE the sim runs on the Jetson with all sensors on and `sim_robot.launch.py` running, THE real-time
+   factor SHALL stay at or above 0.95, averaged over 60 s.
+3. IF the sim cannot keep up THEN THE sim SHALL slow down (sim time runs slower) rather than skip
+   physics steps, and SHALL log the real-time factor.
+**Traces to:** REQ-050, REQ-021
+
+### MJSIM-6 Resource budget on the Jetson
+**User story:** As a developer, I want the sim to use far less CPU and RAM than Gazebo, so that the
+Jetson has headroom for Nav2 and, later, perception.
+**Acceptance criteria:**
+1. WHILE the sim runs on the Jetson with all sensors on, THE sim's processes together SHALL use at most
+   **35 % of one CPU core** (Gazebo plus bridges today: about 70 %), averaged over 60 s.
+2. WHILE the sim runs on the Jetson, THE sim's processes together SHALL use at most **400 MB** RSS
+   (Gazebo plus bridges today: about 1.1 GB).
+3. WHILE cameras are on, THE GPU load (`tegrastats` GR3D) SHALL be above 0 %, showing that rendering
+   is on the GPU.
+4. THE CPU, RAM and real-time factor results SHALL be recorded in the design or test notes, next to the Gazebo baseline.
+**Traces to:** REQ-050, REQ-022
+
+### MJSIM-7 Where it runs
+**User story:** As a developer, I want to run the MuJoCo sim on either machine, as with Gazebo today.
+**Acceptance criteria:**
+1. THE sim SHALL run on the Jetson Orin Nano (aarch64, Ubuntu 24.04, ROS 2 Jazzy) and on the PC (x86-64, same OS and ROS).
+2. WHEN started with `headless:=false` on a machine with a display THE sim SHALL open a viewer window showing the robot and world.
+3. WHEN the sim runs on the PC and `sim_robot.launch.py` on the Jetson THE topics SHALL reach the Jetson through the existing Zenoh routers.
+4. `scripts/setup-env.sh` SHALL install everything the sim needs on both machines.
+**Traces to:** REQ-050
+
+### Open questions
+- [x] **New Project requirement (proposed):** *REQ-050 Simulation. The robot software shall be testable
+  in simulation, without the physical robot, through the same ROS 2 interfaces as the real robot, on the
+  PC or the Jetson.* No existing REQ or SR covers simulation. Add it to section 1?
+- [x] ID prefix `MJSIM` for this feature: OK?
+- [x] Resource targets in MJSIM-6: are 25 % of one core and 400 MB right, or do you want them tighter/looser?
+- [x] Keep Gazebo as an alternative after MuJoCo works, or retire it later (currently out of scope)?. If Mujoco is better I will remove Gazebo.
+- [x] Cliff sensors: `sim_mcu_node` publishes `/mcu/cliff/*` but Gazebo has no cliff sensor model. Gazebo had range sensor that converts to cliff logic later. Leave as today, but if possible add simulated cliff sensors.
+- [x] Do the infra1/infra2 cameras need to be on by default? Yes because in future I will use Isaac VSLAM.
