@@ -38,7 +38,7 @@ performance checks (task 1.2 and phase 5). Gazebo stays untouched throughout.
 
 Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model builder; phases 3–4 are the C++ node.
 
-- [ ] 2.1 Create the `jetcar_mujoco` package skeleton (C++ and Python)
+- [x] 2.1 Create the `jetcar_mujoco` package skeleton (C++ and Python)
   - Files: `src/jetcar_mujoco/` (`package.xml`, `CMakeLists.txt` with `ament_cmake_python`, `jetcar_mujoco/__init__.py`,
     `src/sim_node.cpp` placeholder, `config/mujoco_sim.yaml`, `test/`)
   - Steps: `CMakeLists.txt` finds MuJoCo's headers and `libmujoco.so` in the venv's `mujoco` package (`JETCAR_MUJOCO_VENV`,
@@ -49,7 +49,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: build (PC + Jetson)
   - Requirements: MJSIM-1, MJSIM-7.1
 
-- [ ] 2.2 Add the colour optical frame to the URDF
+- [x] 2.2 Add the colour optical frame to the URDF
   - Files: `src/jetcar_description/urdf/jetcar.urdf.xacro`
   - Change: add `camera_color_frame` (child of `camera_link`, offset 0) and `camera_color_optical_frame`
     (`rpy = -1.5708 0 -1.5708`), outside the `sim_mode` block.
@@ -58,7 +58,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: build
   - Requirements: MJSIM-1.1, MJSIM-2.1
 
-- [ ] 2.3 Build the robot model from the URDF
+- [x] 2.3 Build the robot model from the URDF
   - Files: `src/jetcar_mujoco/jetcar_mujoco/model_builder.py`, `test/test_model.py`
   - Steps:
     - Run `xacro` with `sim_mode:=true`, strip the `<gazebo>` and `<ros2_control>` elements, and insert
@@ -81,7 +81,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: unit test
   - Requirements: MJSIM-1.1, MJSIM-1.2, MJSIM-2.1, MJSIM-4.1, MJSIM-4.2, MJSIM-4.3
 
-- [ ] 2.4 Build the world from the SDF
+- [x] 2.4 Build the world from the SDF
   - Files: `src/jetcar_mujoco/jetcar_mujoco/sdf_world.py`, `test/test_world.py`
   - Steps: parse the static models' box, cylinder and plane geoms, poses, diffuse colours, and the
     directional light. Raise an error naming any other geometry type.
@@ -92,7 +92,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: unit test
   - Requirements: MJSIM-3.1, MJSIM-3.2
 
-- [ ] 2.5 Write the model files: `build_model.py`
+- [x] 2.5 Write the model files: `build_model.py`
   - Files: `src/jetcar_mujoco/jetcar_mujoco/build_model.py`, `test/test_build_model.py`
   - Steps: `python -m jetcar_mujoco.build_model --out <dir> [--world <sdf>]` writes `model.xml` (`MjSpec.to_xml()`)
     and `sensors.yaml` (sensor parameters plus MuJoCo site and camera names). Exit non-zero with the reason on failure.
@@ -102,7 +102,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: unit test
   - Requirements: MJSIM-1.3, MJSIM-2.1, MJSIM-3.1
 
-- [ ] 2.6 Check driving behaviour and tune contacts
+- [x] 2.6 Check driving behaviour and tune contacts
   - Files: `test/test_driving.py`. If tuning is needed, the contact or friction settings in `model_builder.py`.
   - Steps: load the built model, apply efforts the way `sim_mcu_node` does (5 Nm scale) and step it with no ROS.
     (Physics is the same MuJoCo library in Python and C++, so this tests the C++ node's physics too.)
@@ -160,7 +160,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
     - **Orientation:** a red marker 1 m along each optical frame's +z appears at the image centre ±2 px.
       A marker above the camera appears in the top half, and one to the right in the right half.
     - **Depth:** depth to a wall 1.00 m ahead reads 1.00 ± 0.01 m.
-    - **Intrinsics:** `camera_info` gives fx = fy ≈ 308.8 and a centred principal point.
+    - **Intrinsics:** `camera_info` gives fx = fy ≈ 308.55 and a centred principal point.
     - **Stereo baseline:** infra1 and infra2 optical frames are 50 mm apart.
   - Verify on: unit test (PC, then Jetson)
   - Requirements: MJSIM-1.1, MJSIM-4.3, MJSIM-4.4

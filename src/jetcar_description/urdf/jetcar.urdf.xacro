@@ -83,6 +83,13 @@
   <joint name="joint_camera_link" type="fixed"><parent link="camera_binoc"/><child link="camera_link"/><origin xyz="0 0 0"/></joint>
 
   <!-- Logical Frames for RealSense -->
+  <!-- Colour frames use the RealSense driver naming. Offset from camera_link is 0 for now (where the sims
+       render colour). The real D435 offset is TBD, see specs/mujoco-sim/design.md component 8. -->
+  <link name="camera_color_frame"/>
+  <joint name="joint_camera_color_frame" type="fixed"><parent link="camera_link"/><child link="camera_color_frame"/><origin xyz="0 0 0"/></joint>
+  <link name="camera_color_optical_frame"/>
+  <joint name="joint_camera_color_optical_frame" type="fixed"><parent link="camera_color_frame"/><child link="camera_color_optical_frame"/><origin xyz="0 0 0" rpy="-1.5708 0 -1.5708"/></joint>
+
   <link name="camera_depth_frame"/>
   <joint name="joint_camera_depth_frame" type="fixed"><parent link="camera_link"/><child link="camera_depth_frame"/><origin xyz="0 0 0"/></joint>
   <link name="camera_depth_optical_frame"/>

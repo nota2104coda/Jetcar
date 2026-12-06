@@ -1,0 +1,4 @@
+# Parameters for mujoco_sim_node (specs/mujoco-sim/design.md). Filled in from task 4.1.
+mujoco_sim_node:
+  ros__parameters:
+    use_sim_time: false

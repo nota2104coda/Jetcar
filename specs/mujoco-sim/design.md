@@ -93,7 +93,10 @@ flowchart LR
   - Wheel joint `damping 0.3` and `frictionloss 0.1`, taken from the URDF `<dynamics>`.
   - Wheel friction `mu = 1.0`, read from the `<gazebo reference="wheel_*">` blocks.
   - Collision geoms take part in contacts. Visual geoms are set to `contype = conaffinity = 0`.
-    - All robot geoms go in geom group 3, so the ray sensors can skip the robot itself.
+    - Robot visual geoms go in geom group 3 and robot collision geoms in group 4 (world geoms stay in 0).
+      The ray sensors skip groups 3 and 4, so they never hit the robot. Rendering shows group 3 and hides
+      group 4, so cameras and the viewer don't draw the robot's plain collision boxes over its visuals.
+      (Refined in task 2.3; the first draft put all robot geoms in group 3.)
   - Cameras, ray sensors and the IMU are attached as MuJoCo cameras or sites on the bodies named by
     each sensor's `<gazebo reference=...>`.
 - **Sensor parameters:** read from the `<sensor>` elements in the same URDF: rate, field of view,
@@ -132,8 +135,8 @@ flowchart LR
 | `/camera/camera/infra{1,2}/image_rect_raw` | sensor_msgs/Image `mono8` | 15 Hz | `camera_infra{1,2}_optical_frame` | renderer, grey |
 | `/camera/camera/{color,depth,infra1,infra2}/camera_info` | sensor_msgs/CameraInfo | 15 Hz | as image | pinhole from FOV |
 
-- **Ray sensors:** use one `mj_multiRay` call per sensor per update. The geomgroup filter excludes group 3
-  (the robot).
+- **Ray sensors:** use one `mj_multiRay` call per sensor per update. The geomgroup filter excludes groups 3
+  and 4 (the robot).
   - The lidar is cast from the `ld06_lidar` site, which has the URDF's −90° yaw.
   - Angle increment is `(max − min) / (samples − 1)`, as in Gazebo.
 - **Input:** `/effort_controller/commands` (std_msgs/Float64MultiArray, 4 values) sets `data.ctrl`.
@@ -174,7 +177,7 @@ flowchart LR
     VSLAM the stereo baseline through TF. The right camera's `camera_info` has `P[3] = 0`, and the
     extrinsics come from TF.
   - `fovy = 2·atan(tan(hfov/2)·H/W)`. For hfov 1.204 rad and 424×240 this gives 42.5°.
-  - `camera_info`: `fx = fy = (W/2)/tan(hfov/2)`, about 308.8. `cx = (W−1)/2`, `cy = (H−1)/2`,
+  - `camera_info`: `fx = fy = (W/2)/tan(hfov/2)`, about 308.6 (exactly 212 / tan(0.602) = 308.55). `cx = (W−1)/2`, `cy = (H−1)/2`,
     no distortion. The near/far clip planes come from the URDF (0.1 m / 10 m).
 - **Saving work:** a camera renders only when its image topic has at least one subscriber, unless the
   `render_always` parameter is true. `camera_info` is always published.
@@ -385,6 +388,16 @@ With `sim_mcu_node` and `robot_state_publisher` (about 10 % and 90 MB), the esti
 375 MB, inside MJSIM-6 (35 %, 400 MB). **Decision: go, with a C++ sim node.** The design above is revised
 to match.
 
+
+### Task 2.6 driving (PC, 2026-12-06)
+Efforts made as `sim_mcu_node` makes them; no contact tuning was needed.
+
+| Check | Result |
+|---|---|
+| Forward 2 m | sideways drift < 5 % (pass); reverse 1 m also passes |
+| 360° tank turn | centre moved < 5 cm (pass) |
+| Drive into box1 at full effort | stops at the face, penetration < 5 mm (pass) |
+| Top speed at full effort (4 Nm/wheel) | MuJoCo 0.454 m/s; Gazebo 0.416 m/s (`/gz/odom`, same `sim_mcu_node` path), MuJoCo about 9 % faster |
 
 ## Open questions
 - [x] **REQ-050:** approved and added to section 1 of specs/requirements.md (user, 2026-12-05).
