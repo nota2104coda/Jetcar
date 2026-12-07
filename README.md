@@ -1,7 +1,7 @@
 # Jetcar Project
 
 ## Overview
-Jetcar is a 4-wheel differential drive robot system using Jetson Orin Nano and an MCU(Pi Pico W RP2040 or ESP32S3-Pico). It uses a Realsense 435 camera, LD06 lidar and other sensor data for autonomous navigation and object search, controlled via a web interface. It uses ROS2 Humble.
+Jetcar is a 4-wheel differential drive robot system using Jetson Orin Nano and an MCU(Pi Pico W RP2040 or ESP32S3-Pico). It uses a Realsense 435 camera, LD06 lidar and other sensor data for autonomous navigation and object search, controlled via a web interface. It uses ROS 2 Jazzy on Ubuntu 24.04.
 ![Jetcar latest look](docs/images/jetcar20260305.jpg)
 ![Foxglove look](docs/images/foxglove20260305.png)
 
@@ -16,7 +16,7 @@ see `docs/training_plan.md`
 ## Learning Objectives
 -Learn use of FreeRTOS or Zephyr on Pi Pico, with concurrent processes on both cores.
 -Learn considerations for safe use of C++ code and aligning as close as possible to MISRA concepts. Use non-blocking, deterministic code.
--Learn to configure a robot in ROS2 Humble. 
+-Learn to configure a robot in ROS 2 Jazzy. 
 -Learn to apply LLM/VLM for mobile robots. 
 -Learn to test unit/integration/system level using test frameworks and Isaac Sim, without having to actually drive the robot
 -Learn to apply industrial functional safety standards and cybersecurity standard(IEC62443) to this robot
@@ -28,68 +28,90 @@ see `docs/training_plan.md`
 **Actuators**: 4x 370 type DC brushed motors with encoders. gear ratio 46, pulses per rev 11, hall encoder with forward and reverse sensor pickups. Waveshare Pico motor driver to drive 4 motors.
 
 ## Quick Start
-1. install dependencies
-see scripts/setup-env.sh
-Can be dockerised in future
-2. **Clone the repo**
-see scripts/setup-repo.sh
+All commands run from the repo root, `~/devspace/Jetcar`, on Ubuntu 24.04 with ROS 2 Jazzy and `rmw_zenoh_cpp`.
 
-3.**Use this pacakge for bringup**  `src/jetcar_bringup/`
-  **Develop ROS2 python nodes for Rpi5/Jetson in** `src/python_pkg/`
-  **Develop ROS2 C++ nodes for Jetson in** `src/jetcar_real/`
-  **Develop ROS2 nodes for PC simulation in** `src/jetcar_sim/`
-  **Manage navigation parameters and logic in** `src/jetcar_nav`
-  **Manage the robot URDF in** `src/jetcar_description/`
-  **Develop Pi Pico W code in** `src/mcu/pico-PlatformIO/`
-  **Develop ESP32S3-Pico code in** `src/mcu/esp32-PlatformIO/`
-  **Common microcontroller library files** `src/mcu/include/`
-  **Define custom ROS messages in** `src/robot_msgs/msg/` and build with `colcon build`
-  **Access foxglove visualisation** `ws://192.168.50.176:8765` or your chosen IP address. configure this in the foxglove node. You can use docs/jetcar-foxglove-layout.json in foxglove as a layout import
-  **Define pins for MCU in** `libs/arduino/RobotCarPinDefinitionsAndMore.h`
-  **Define robot urdf** in `src/jetcar_real/urdf`
+### 1. Set up each machine (PC and Jetson)
+1. **Clone:** copy `scripts/setup-repo.sh` to the machine on its own, set `EMAIL` and `GIT_USER` at its top, and run
+   it with `bash setup-repo.sh`. It clones the repo over SSH into `~/devspace/Jetcar` (so the machine needs a GitHub
+   SSH key) and sets up the repo's Python `.venv`.
+2. **Install dependencies:** set `JETSON_IP` at the top of `scripts/setup-env.sh`, then:
+   ```bash
+   cd ~/devspace/Jetcar
+   bash scripts/setup-env.sh
+   ```
+   It installs ROS 2, Gazebo, the Zenoh router service, the MuJoCo venv (`~/.venvs/jetcar-mujoco`) and the `.bashrc`
+   aliases. Open a new terminal afterwards.
+To (re)create only the MuJoCo venv: `bash scripts/setup-mujoco-venv.sh`.
 
-4. **To launch the real robot**
-At prompt, enter 
+### 2. Build (each machine)
 ```bash
-USERNAME="xyz" # CHANGE THIS to your computer's username
-REPO_DIR="/home/$USERNAME/Jetcar"
-cd $REPO_DIR
-
+cd ~/devspace/Jetcar
+colcon build
 source install/setup.bash
+```
+`jetcar_mujoco` needs the MuJoCo venv from step 1; on a machine without it, add `--packages-skip jetcar_mujoco`.
+
+### 3. Run
+Run only one of these at a time: the real robot, the MuJoCo sim and the Gazebo sim all publish the same topics.
+After `source install/setup.bash` in each terminal, connect Foxglove to `ws://<JETSON_IP>:8765`
+(`docs/jetcar-foxglove-layout.json` is a ready-made layout).
+
+**a. Real robot** (on the Jetson, with the MCU, LD06 lidar and RealSense connected):
+```bash
 ros2 launch jetcar_bringup real_robot.launch.py
 ```
+This starts the hardware nodes (LD06, RealSense, `hw_mcu_node` talking MAVLink to the MCU), `robot_state_publisher`,
+the HMI, Nav2 with SLAM, and the Foxglove bridge.
 
-5. **To launch the simulation on one machine (PC or Jetson)**
-`scripts/setup-env.sh` installs both simulators on the PC and the Jetson: MuJoCo (in the venv
-`~/.venvs/jetcar-mujoco`, made by `scripts/setup-mujoco-venv.sh`) and Gazebo. In two terminals, start **one** of them:
+**b. Simulation on one machine** (PC or Jetson), two terminals.
+Terminal 1, the simulator. **MuJoCo** (recommended: CPU physics, GPU cameras, about a third of Gazebo's CPU on the Jetson):
 ```bash
-source install/setup.bash
-ros2 launch jetcar_mujoco mujoco.launch.py     # MuJoCo (recommended): CPU physics, GPU cameras, about 1/3 of Gazebo's CPU on the Jetson
-ros2 launch jetcar_sim gazebo.launch.py        # or Gazebo
+ros2 launch jetcar_mujoco mujoco.launch.py
 ```
-Both open a viewer window when there is a display and run headless otherwise; force with `headless:=true`.
-`mujoco.launch.py` also takes `enable_depth:=false`, `enable_infra1:=false`, `enable_infra2:=false` and
-`world:=<file.sdf>` (default `room_with_obstacles.sdf`). MuJoCo renders a camera only while something subscribes
-to it. Spec and measurements: `specs/mujoco-sim/`. Then:
+or **Gazebo**:
 ```bash
-source install/setup.bash
+ros2 launch jetcar_sim gazebo.launch.py
+```
+Terminal 2, the robot software (HMI, Nav2 with SLAM, Foxglove bridge; Isaac ROS VSLAM/nvblox are currently commented out):
+```bash
 ros2 launch jetcar_bringup sim_robot.launch.py
 ```
-`sim_robot.launch.py` starts the HMI, Nav2 and the Foxglove bridge (Isaac ROS VSLAM/nvblox are currently commented out). Gazebo and Nav2 together are heavy for the 8 GB Orin Nano; watch `tegrastats`. On the Jetson, the MuJoCo sim uses about 25 % of one core and 240 MB with the colour camera viewed in Foxglove, against about 70 % and 1.1 GB for Gazebo and its bridges.
+- Both simulators open a viewer window when there is a display, and run headless otherwise; force with `headless:=true`.
+- `mujoco.launch.py` also takes `enable_depth:=false`, `enable_infra1:=false`, `enable_infra2:=false` and
+  `world:=<file.sdf>` (default `room_with_obstacles.sdf`). It renders a camera only while something subscribes to it.
+- On the Jetson, the MuJoCo sim uses about 25 % of one core and 240 MB with the colour camera viewed in Foxglove,
+  against about 70 % and 1.1 GB for Gazebo and its bridges. Gazebo and Nav2 together are heavy for the 8 GB Orin Nano;
+  watch `tegrastats`. Spec and measurements: `specs/mujoco-sim/`.
 
-6. **To launch the distributed simulation**
-Same two launch files, split across machines (simulator on PC, Nav2/HMI on Jetson). Both machines need the Zenoh router service from `scripts/setup-env.sh` running (the PC's router connects to `JETSON_IP`).
-**Use the compressed image topics across the network.** Raw camera images are large (about 110 Mbit/s for all four MuJoCo streams); over Wi-Fi on both machines, even the raw colour stream alone cuts every topic, including `/clock`, to 60-70 % of its rate. MuJoCo also publishes each image as `<topic>/compressed` (JPEG; `/compressedDepth` PNG for depth), about 1 Mbit/s per stream, which keeps every topic at full rate over Wi-Fi. In Foxglove, point the Image panels at `/camera/camera/color/image_raw/compressed` etc. instead of the raw topics. Nodes that need raw images, such as Isaac VSLAM, should run on the same machine as the sim, or use Ethernet.
-**On PC:**
+**c. Distributed simulation** (simulator on the PC, robot software on the Jetson). Both machines need the Zenoh router
+service from step 1 running (the PC's router connects to `JETSON_IP`).
+On the PC:
 ```bash
-source install/setup.bash
-ros2 launch jetcar_mujoco mujoco.launch.py      # or: ros2 launch jetcar_sim gazebo.launch.py
+ros2 launch jetcar_mujoco mujoco.launch.py
 ```
-**On Jetson Orin Nano:**
+(or `ros2 launch jetcar_sim gazebo.launch.py`). On the Jetson:
 ```bash
-source install/setup.bash
 ros2 launch jetcar_bringup sim_robot.launch.py
 ```
+**Use the compressed image topics across the network.** Raw camera images are large (about 110 Mbit/s for all four
+MuJoCo streams); over Wi-Fi on both machines, even the raw colour stream alone cuts every topic, including `/clock`, to
+60-70 % of its rate. MuJoCo also publishes each image as `<topic>/compressed` (JPEG; `/compressedDepth` PNG for depth),
+about 1 Mbit/s per stream, which keeps every topic at full rate over Wi-Fi. In Foxglove, point the Image panels at
+`/camera/camera/color/image_raw/compressed` etc. instead of the raw topics. Nodes that need raw images, such as Isaac
+VSLAM, should run on the same machine as the sim, or use Ethernet.
+
+### Where things live
+- **Bringup launch files:** `src/jetcar_bringup/`
+- **Python nodes (Rpi5/Jetson):** `src/python_pkg/`
+- **C++ real-robot nodes (Jetson):** `src/jetcar_real/`
+- **Gazebo simulation:** `src/jetcar_sim/` (also `sim_mcu_node`, used by both simulators)
+- **MuJoCo simulation:** `src/jetcar_mujoco/`
+- **Navigation parameters and logic:** `src/jetcar_nav/`
+- **Robot URDF:** `src/jetcar_description/urdf/`
+- **Custom ROS messages:** `src/robot_msgs/msg/`
+- **MCU code:** `src/mcu/pico-PlatformIO/` (Pi Pico W), `src/mcu/esp32-PlatformIO/` (ESP32S3-Pico), shared files in `src/mcu/include/`
+- **MCU pin map:** `src/mcu/include/RobotCarPinDefinitionsAndMore.h`
+- **Foxglove:** the bridge listens on `ws://<JETSON_IP>:8765`; layout in `docs/jetcar-foxglove-layout.json`
 
 ## Diagrams
 See `docs/designs/wiring/wiring-withEsp32.fzz` for wiring layouts. 

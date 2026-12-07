@@ -1,6 +1,6 @@
 # Jetcar — instructions for Claude
 
-Jetcar is a ROS 2 Humble mobile robot: Jetson Orin Nano (high-level, non-realtime) + an MCU
+Jetcar is a ROS 2 Jazzy mobile robot (Ubuntu 24.04): Jetson Orin Nano (high-level, non-realtime) + an MCU
 (ESP32-S3-Pico, realtime safety layer) talking MAVLink over USB-UART.
 Two platforms exist: the original 4WD tank-drive car, and a Roomba-based variant (branch `roomba_0.1`).
 See [README.md](README.md) for hardware, package layout and launch commands.
