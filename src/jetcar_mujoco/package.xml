@@ -17,6 +17,10 @@
   <depend>nav_msgs</depend>
   <depend>rosgraph_msgs</depend>
   <depend>yaml_cpp_vendor</depend>
+  <depend>image_transport</depend>
+
+  <!-- compressed, compressedDepth, theora and zstd image topics (loaded by image_transport at run time) -->
+  <exec_depend>image_transport_plugins</exec_depend>
 
   <exec_depend>xacro</exec_depend>
   <exec_depend>robot_state_publisher</exec_depend>

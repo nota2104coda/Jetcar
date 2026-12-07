@@ -93,6 +93,11 @@ flowchart TB
         pc_gazebo_launch["pc_gazebo.launch.py (PC side)"]
         sim_params["sim_controllers.yaml"]
   end
+ subgraph jetcar_mujoco["jetcar_mujoco (MuJoCo Sim)"]
+        mujoco_launch["mujoco.launch.py"]
+        build_model["build_model.py (URDF + SDF to MJCF)"]
+        mujoco_node["mujoco_sim_node (physics, sensors, EGL cameras)"]
+  end
  subgraph jetcar_nav["jetcar_nav (Navigation)"]
         Navigation["nav2_nodes (Planner, Controller, BT)"]
         nav_params["nav2_params.yaml"]
@@ -119,6 +124,11 @@ flowchart TB
     hardware_launch -- Starts --> hw_mcu_node
     hardware_launch -- Starts --> hmi_node
     gazebo_launch -- Starts --> sim_mcu
+    mujoco_launch -- Starts --> build_model
+    mujoco_launch -- Starts --> mujoco_node
+    mujoco_launch -- Starts --> sim_mcu
+    sim_mcu -- efforts --> mujoco_node
+    mujoco_node -- odom, IMU, ranges --> sim_mcu
     
     SLAM --> Navigation
     Navigation --Twist--> hw_mcu_node

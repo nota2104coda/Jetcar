@@ -1,6 +1,6 @@
 # MuJoCo simulation — Design
 
-Status: APPROVED (user, 2026-12-06; revised after task 1.2: the sim node is C++, the model builder stays Python)
+Status: IMPLEMENTED (2026-12-06). APPROVED by the user 2026-12-06; revised after task 1.2 (the sim node is C++, the model builder stays Python) and in task 6.4 (compressed images, image thread, user)
 Requirements: [specs/requirements.md § 4 MuJoCo simulation](../requirements.md#4-mujoco-simulation)
 
 ## Overview
@@ -114,7 +114,9 @@ flowchart LR
 
 ### 3. Sim node `mujoco_sim_node`  (serves MJSIM-1, MJSIM-4, MJSIM-5)
 - **Location:** `src/sim_node.cpp` (rclcpp). It loads `model.xml` and `sensors.yaml` from the `model_dir`
-  parameter. It runs single-threaded: one loop owns MuJoCo, the GL context and all publishing.
+  parameter. One loop owns MuJoCo, the GL context and all publishing except camera images. Rendered images go
+  to a second thread through a one-slot mailbox (newest frame wins, drops counted), which publishes them, so
+  image encoding (task 6.4) never holds up the physics tick.
 - **Loop:** each iteration:
   1. Run `spin_some()`.
   2. Step physics until sim time catches up with the target (5 steps of 2 ms per 10 ms iteration).
@@ -134,6 +136,7 @@ flowchart LR
 | `/camera/camera/depth/image_rect_raw` | sensor_msgs/Image `32FC1` (m) | 15 Hz | `camera_depth_optical_frame` | renderer, depth buffer |
 | `/camera/camera/infra{1,2}/image_rect_raw` | sensor_msgs/Image `mono8` | 15 Hz | `camera_infra{1,2}_optical_frame` | renderer, grey |
 | `/camera/camera/{color,depth,infra1,infra2}/camera_info` | sensor_msgs/CameraInfo | 15 Hz | as image | pinhole from FOV |
+| each image topic + `/compressed`, `/compressedDepth`, `/theora`, `/zstd` | sensor_msgs/CompressedImage etc. | 15 Hz | as image | `image_transport` plugins (task 6.4), as Gazebo's `image_bridge` provided; encoded only while subscribed. Colour and infra as JPEG (`/compressed`), depth as PNG (`/compressedDepth`) |
 
 - **Ray sensors:** use one `mj_multiRay` call per sensor per update. The geomgroup filter excludes groups 3
   and 4 (the robot).
@@ -179,8 +182,8 @@ flowchart LR
   - `fovy = 2·atan(tan(hfov/2)·H/W)`. For hfov 1.204 rad and 424×240 this gives 42.5°.
   - `camera_info`: `fx = fy = (W/2)/tan(hfov/2)`, about 308.6 (exactly 212 / tan(0.602) = 308.55). `cx = (W−1)/2`, `cy = (H−1)/2`,
     no distortion. The near/far clip planes come from the URDF (0.1 m / 10 m).
-- **Saving work:** a camera renders only when its image topic has at least one subscriber, unless the
-  `render_always` parameter is true. `camera_info` is always published.
+- **Saving work:** a camera renders only when its image topic has at least one subscriber on any transport
+  (raw or compressed), unless the `render_always` parameter is true. `camera_info` is always published.
 - **Switches:** `enable_depth`, `enable_infra1` and `enable_infra2` launch arguments, all true by default
   (requirements open question: infra cameras on, for future Isaac VSLAM). A disabled camera creates no
   publisher (MJSIM-4.5).
@@ -321,6 +324,7 @@ Hardware it relies on:
 
 | Decision | Options considered | Choice & reason |
 |---|---|---|
+| Build or reuse (added 2026-12-06, after implementation) | `mujoco_ros2_control` (ros-controls); MVSim; build our own | **Built our own.** This option was not weighed at design time; it should have been. Weighed afterwards (see *Prior art*): `mujoco_ros2_control` would have covered cameras, lidar, `/clock`, odometry and a better viewer, but not mono infra stereo, render-on-demand, or a URDF + SDF model build (its converter is "experimental"). It also adds a controller manager the real robot doesn't use, and has no published Jetson CPU figures. Ours is measured within budget (task 5.4). Re-evaluate with the new URDF. |
 | Physics | MuJoCo CPU; MJX; MuJoCo Warp | **MuJoCo CPU.** Warp ran 71 steps/s for one robot on the Jetson, against about 95,000 on the CPU (2026-12-05 benchmark). |
 | Robot model source | Hand-written MJCF; convert the URDF offline; build from the URDF at launch | **Build from the URDF at launch with `MjSpec`.** It can't drift from `jetcar_description`, and the URDF is also the source of the sensor parameters. |
 | World source | Hand-written MJCF; parse the SDF | **Parse the SDF** (boxes, cylinders, planes only). It keeps one room for both sims while Gazebo exists. |
@@ -329,6 +333,8 @@ Hardware it relies on:
 | Colour and depth rendering | Separate renders; one render | **One render** while the two optical frames share a pose: it saves a quarter of the rendering. |
 | Package | Extend `jetcar_sim`; new package | **New `jetcar_mujoco`.** `jetcar_sim` is ament_cmake; a separate package makes removing Gazebo later clean. |
 | Python environment | Repo `.venv`; `pip --user --break-system-packages`; dedicated venv with system site packages | **`$HOME/.venvs/jetcar-mujoco` with `--system-site-packages`.** It uses ROS's numpy 1.26 and rclpy, doesn't touch system Python, and survives moving the repo. Since the C++ revision it's needed only by the builder and for the MuJoCo library. |
+| Remote image viewing (task 6.4, user 2026-12-06) | Raw only; Ethernet; compressed transports | **Compressed transports through `image_transport`,** plus documenting the limit. Raw images (about 110 Mbit/s for all four) saturate a Wi-Fi-to-Wi-Fi link; compressed ones are about 2.7 Mbit/s. Ethernet stays the user's option. |
+| Where images are encoded | In the sim loop; in a separate thread | **Separate thread.** Encoding in the loop dropped the real-time factor to 0.94 on the PC with all four compressed streams; with the thread it stays at 1.000. |
 | Rendering when nobody listens | Always (like Gazebo); only when subscribed | **Only when subscribed,** with `render_always` to override. It saves GPU and CPU when Foxglove's image panels are closed. |
 | `robot_state_publisher` in the sim launch | Drop it (`sim_robot.launch.py` has its own); keep it | **Keep it,** matching `gazebo.launch.py`, so the sim launch on its own gives the full TF tree, for example when it runs on the PC. |
 | Joint state rate | 100 Hz (Gazebo controller rate); 50 Hz | **50 Hz.** Wheel TFs are only used for display. |
@@ -336,6 +342,24 @@ Hardware it relies on:
 | Camera frame IDs | Copy Gazebo's body frames; optical frames | **Optical frames** (user, 2026-12-05), so Isaac ROS VSLAM and nvblox work without changes later. |
 | Colour frame | Reuse `camera_depth_optical_frame`; add a colour optical frame to the URDF | **Add `camera_color_optical_frame`** with the RealSense driver's naming. Colour and depth then keep separate frames, as on the real camera. |
 | Cliff sensors | Build now; defer | **Defer** (user, 2026-12-05) until there's a world with drops. |
+
+## Prior art
+Survey of open-source work, 2026-12-06, after implementation. Each project links to its own repo or docs;
+only facts stated by each project's own docs are given.
+
+| Project | What it covers | Gaps for Jetcar |
+|---|---|---|
+| [`mujoco_ros2_control`](https://github.com/ros-controls/mujoco_ros2_control) (ros-controls) | ros2_control interface wrapping MuJoCo's Simulate app. RGB-D cameras (EGL headless), 3D lidar plugin (LaserScan / PointCloud2; the rangefinder lidar is "not recommended"), IMU through ros2_control broadcasters, free-joint odometry, `/clock`, headless mode. Humble, Jazzy, Kilted, Rolling; apt binaries documented for Rolling. MuJoCo from `mujoco_vendor` (3.x). | Needs MJCF; its URDF converter is "hacky and highly experimental"; scenes, not SDF. No mono infra cameras. Render-on-demand not stated. Adds a controller manager (the real robot has none). Demos are arms and humanoids. |
+| [dfki-ric fork](https://github.com/dfki-ric/mujoco_ros2_control) | Builds the MJCF from the xacro at launch (`xacro2mjcf.py`), like our builder. IMU, force-torque, pose. Humble and Jazzy. | Camera and lidar claimed but not documented. |
+| [MVSim](https://github.com/MRPT/mvsim) (MRPT) | 2.5D vehicle simulator: differential, 2/3/4-wheel skid-steer, Ackermann. 2D/3D lidar, RGB and RGB-D cameras, IMU, GNSS. Headless. `apt install ros-jazzy-mvsim`, arm64 builds. URDF import tool. | Mono stereo, GPU camera rendering and CPU use not stated. 2.5D physics probably can't model drops (cliff sensors). |
+| [`sdformat_mjcf`](https://pypi.org/project/sdformat-mjcf/) (Open Robotics) | Official SDF ↔ MJCF converter. | Last release 0.1.2, 2022; needs gz-math 7 / sdformat 13 bindings (Garden, not Harmonic). Our small SDF reader is the safer choice. |
+| URDF → MJCF converters (`urdf2mjcf`, `urdf-to-mjcf`, `mujoco-urdf-loader`) | Standalone converters. | No mapping of URDF sensors to ROS topics, which our builder needs. |
+| [Nav2 loopback sim](https://docs.ros.org/en/jazzy/p/nav2_loopback_sim), [vehicle_dynamics_sim](https://discourse.openrobotics.org/t/vehicle-dynamics-sim-accurately-and-easily-simulate-actuation-limits/51212) | Very light: no physics, or vehicle dynamics only. | No sensors, so no SLAM or VSLAM testing. |
+| Isaac Sim | Full GPU simulator. | Does not run on Orin (NVIDIA forum); their setup runs it on a workstation with the Jetson running Isaac ROS. |
+
+Sensors with no existing simulation anywhere: HC-SR04 sonar (everyone uses a few-ray lidar converted to `Range`,
+as here), VL53L5CX 8×8 ToF (ROS 2 drivers exist, publishing `PointCloud2`; no simulator plugin), cliff sensors
+(always a short downward ray), LD2450 radar (not searched). These stay ours to build on `RaySensor`.
 
 ## Results
 
@@ -469,6 +493,40 @@ for reference (5 s sample): foxglove_bridge 12 %, EKF 7 %, controller_server 7 %
 With the 5.4 setup, the user confirmed in Foxglove: teleop drives the robot, the camera panels show images, and
 Nav2 works, with no changes to `sim_robot.launch.py`, the Nav2 parameters or the Foxglove layout.
 
+### Task 6.1 distributed run (PC sim + Jetson stack, 2026-12-06)
+`mujoco.launch.py headless:=false` on the PC (viewer open, real-time factor 1.000 throughout),
+`sim_robot.launch.py` on the Jetson, Zenoh routers. **Both machines are on Wi-Fi** (Jetson: 5 GHz, 80 MHz
+channel; PC: `wlo1`), through the same access point.
+
+| Measured on the Jetson | `/clock` (100 Hz) | `/gz/odom` (50 Hz) | `/scan` (10 Hz) | images (15 Hz) |
+|---|---|---|---|---|
+| Colour only (a Foxglove panel) | 62-70 Hz | 31-34 Hz | 6-7 Hz | – |
+| All 4 image streams | 30-36 Hz | 15-18 Hz | 3-4 Hz | 4-6 Hz |
+
+- The sim kept real time, so the loss is in transport: raw images are about 37 Mbit/s for colour and 110 Mbit/s
+  for all four streams, and every packet crosses the Wi-Fi twice (PC → access point → Jetson). When the link
+  saturates, every topic loses messages, `/clock` included.
+- A Foxglove panel on the PC, connected to the Jetson's bridge, doubles the colour traffic: PC → Jetson → PC.
+- Teleop from the Jetson reached the PC's sim (odometry moved); the viewer showed the robot.
+- The README (steps 5 and 6) already noted that video needs Ethernet. Not ticked: see the open question.
+
+### Task 6.2 fresh venv (PC, 2026-12-06)
+Moved `~/.venvs/jetcar-mujoco` aside, re-ran `scripts/setup-mujoco-venv.sh` (no `sudo` needed, all apt packages
+present): MuJoCo 4.1.0, system numpy 1.26.4, EGL on the GTX 1050. Then a clean rebuild of `jetcar_mujoco`, all
+52 tests pass, and `mujoco.launch.py` runs (real-time factor 1.001). `setup-env.sh` itself, which calls the venv
+script but also runs `sudo apt` for many packages, was not re-run end to end.
+
+### Task 6.4 compressed images and 6.1 re-run (2026-12-06)
+- **PC, all 4 compressed streams subscribed:** 15.0 Hz each. Colour JPEG 8.0 kB/frame (0.95 Mbit/s), infra JPEG
+  6.4 kB (0.76 Mbit/s each), depth PNG 1.9 kB (0.23 Mbit/s): about 2.7 Mbit/s in all, against about 110 Mbit/s raw.
+  Encoding in the sim loop first cut the real-time factor to 0.94 and frames to 13.8 Hz; after moving image
+  publishing to its own thread it stays at 0.995–1.000 with no frames dropped. Raw streams unchanged (all topics at nominal rate).
+- **6.1 re-run over Wi-Fi** (PC sim with viewer, Jetson stack): with all 4 compressed streams subscribed on the
+  Jetson, every topic arrives at its nominal rate there: `/clock` 99.8 Hz, `/gz/odom` and `/gz/imu` 49.9 Hz,
+  `/scan` 10.0 Hz, sonar 5.0 Hz, images 15.0 Hz. The PC held a real-time factor of 0.995–1.000.
+- **Jetson CPU cost of compression** (sim node only, colour camera subscribed, 30 s): raw 10.5 % of a core and
+  179 MB RSS; JPEG 14.0 % and 190 MB. So compressing on the Jetson costs about 3.5 % of a core per stream.
+
 ## Open questions
 - [x] **REQ-050:** approved and added to section 1 of specs/requirements.md (user, 2026-12-05).
 - [x] **Cliff sensors:** deferred until the sim has worlds with stairs or drops (user, 2026-12-05). See component 9.
@@ -479,3 +537,4 @@ Nav2 works, with no changes to `sim_robot.launch.py`, the Nav2 parameters or the
 - [x] Gazebo's `OdometryPublisher`: is the pose relative to the world or to the spawn pose, and is the twist in the body frame? Answered in task 5.2: both simulators report the pose at the origin with z ≈ 0 once the robot rests at spawn, and the twist in the body frame (vx > 0, vy ≈ 0 while driving forward at any heading). Gazebo's z is always 0 (2-D odometry); MuJoCo's is the true height, which stays within 1 mm of 0 on the flat floor.
 - [x] PC rendering: the GTX 1050 renders through EGL (tasks 3.4 and 4.2).
 - [x] **Low-speed driving differs from Gazebo** (task 5.2): with the same `sim_mcu_node` efforts, MuJoCo drives about 40 % faster at low commands (see *Results*). No tuning: physics parity with Gazebo isn't required, and the robot will move to a different URDF later (user, 2026-12-06).
+- [x] **Distributed run over Wi-Fi (task 6.1):** **(b) + (c)** chosen (user, 2026-12-06): compressed transports (task 6.4) and the limit documented in the README; Ethernet if the user wants it later. Original note: raw camera images saturate a Wi-Fi-to-Wi-Fi link, and then every topic loses messages. Options were: (a) use Ethernet on at least one machine and re-run 6.1; (b) also publish compressed images (JPEG/PNG through `image_transport`, as Gazebo's image bridge did) for remote viewing; (c) document distributed mode as "cameras off or one camera" and recommend running the sim on the Jetson, which the 5.4 budget now allows.

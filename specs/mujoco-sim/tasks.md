@@ -1,6 +1,6 @@
 # MuJoCo simulation — Tasks
 
-Status: APPROVED (user, 2026-12-06: "complete phase 1")
+Status: APPROVED (user, 2026-12-06: "complete phase 1"). All tasks done 2026-12-06.
 Design: [specs/mujoco-sim/design.md](design.md)
 
 Work happens on the PC first, with no ROS needed for phases 2–3. The Jetson is used for the
@@ -208,7 +208,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: sim (PC)
   - Requirements: MJSIM-5.2, MJSIM-5.3
 
-- [ ] 4.4 Optional viewer
+- [x] 4.4 Optional viewer
   - Files: `src/jetcar_mujoco/src/viewer.{hpp,cpp}`, `sim_node.cpp`
   - Steps: when `headless` is false, open a GLFW window (1280×720), draw the free camera at 30 Hz, with mouse
     orbit, pan and zoom. The window's context also renders the offscreen cameras. Closing it leaves the sim running headless.
@@ -216,6 +216,8 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
     during teleop, while the camera topics still publish.
   - Verify on: sim (PC, **user checks the window**)
   - Requirements: MJSIM-7.2
+  - Verified 2026-12-06 by a screenshot on the PC: the window shows the robot in the room and follows it while
+    it turns. The user waived the hands-on check of the mouse controls.
 
 ## Phase 5: Launch and integration
 
@@ -285,7 +287,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
 
 ## Phase 6: Both machines and docs
 
-- [ ] 6.1 Distributed run: MuJoCo on the PC, Nav2 on the Jetson
+- [x] 6.1 Distributed run: MuJoCo on the PC, Nav2 on the Jetson
   - Files: none
   - Steps: run `mujoco.launch.py` on the PC with the viewer, and `sim_robot.launch.py` on the Jetson,
     through the Zenoh routers.
@@ -293,8 +295,22 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
     Foxglove moves the robot in the PC's viewer.
   - Verify on: sim (PC + Jetson, **user checks the viewer**)
   - Requirements: MJSIM-7.2, MJSIM-7.3
+  - Result 2026-12-06: over Wi-Fi, raw images cut every topic to 30–70 % of its rate. The user chose compressed
+    images plus documenting the limit (task 6.4). Re-run with compressed images: every topic at its nominal rate
+    on the Jetson. Teleop from the Jetson moved the PC's robot. The user waived the viewer check (as for 4.4).
 
-- [ ] 6.2 Fresh-setup check of `setup-env.sh`
+- [x] 6.4 Compressed images for remote viewing (added 2026-12-06, user)
+  - Files: `src/jetcar_mujoco/src/sim_node.cpp`, `CMakeLists.txt`, `package.xml`, `README.md`, `design.md`
+  - Steps: publish the camera images through `image_transport`, so `/compressed`, `/compressedDepth`, `/theora`
+    and `/zstd` appear next to each raw topic, as with Gazebo's image bridge. Count subscribers on any transport
+    for render-on-demand. Publish images from a separate thread so encoding never delays physics. Document the
+    Wi-Fi limit and the compressed topics in the README.
+  - Done when: all 4 compressed streams reach 15 Hz with the real-time factor ≥ 0.99, raw streams are unchanged,
+    and 6.1 passes over Wi-Fi with compressed images.
+  - Verify on: sim (PC, Jetson)
+  - Requirements: MJSIM-4.3, MJSIM-6.3, MJSIM-7.3
+
+- [x] 6.2 Fresh-setup check of `setup-env.sh`
   - Files: `scripts/setup-env.sh`, `scripts/setup-mujoco-venv.sh` (fixes only)
   - Steps: remove `~/.venvs/jetcar-mujoco` on one machine, re-run `scripts/setup-mujoco-venv.sh`, then
     build and launch.
@@ -302,7 +318,7 @@ Revised 2026-12-06 for the design's C++ split: phase 2 is the Python model build
   - Verify on: build (PC or Jetson)
   - Requirements: MJSIM-7.4
 
-- [ ] 6.3 Documentation
+- [x] 6.3 Documentation
   - Files: `README.md` (sections 5 and 6), `specs/architecture.md` (package diagram)
   - Steps: add the MuJoCo launch option next to Gazebo; add `jetcar_mujoco` to the architecture diagram.
   - Done when: the README commands work as written on both machines; set design.md *Status* to IMPLEMENTED.
@@ -318,7 +334,7 @@ All MJSIM requirements appear in at least one task:
 | MJSIM-1 | 2.1, 2.2, 2.3, 2.5, 3.1, 3.3, 3.4, 4.1, 4.2, 5.1, 5.2, 5.5 |
 | MJSIM-2 | 2.2, 2.3, 2.5, 2.6, 3.1 |
 | MJSIM-3 | 2.4, 2.5 |
-| MJSIM-4 | 2.3, 3.2, 3.3, 3.4, 4.1, 4.2, 5.3, 5.5 |
+| MJSIM-4 | 2.3, 3.2, 3.3, 3.4, 4.1, 4.2, 5.3, 5.5, 6.4 |
 | MJSIM-5 | 4.1, 4.3, 5.4 |
 | MJSIM-6 | 1.2, 5.3, 5.4, 6.3 |
-| MJSIM-7 | 1.1, 2.1, 4.4, 5.3, 6.1, 6.2, 6.3 |
+| MJSIM-7 | 1.1, 2.1, 4.4, 5.3, 6.1, 6.2, 6.3, 6.4 |

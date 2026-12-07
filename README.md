@@ -60,23 +60,30 @@ ros2 launch jetcar_bringup real_robot.launch.py
 ```
 
 5. **To launch the simulation on one machine (PC or Jetson)**
-`scripts/setup-env.sh` installs Gazebo on both the PC and the Jetson. In two terminals:
+`scripts/setup-env.sh` installs both simulators on the PC and the Jetson: MuJoCo (in the venv
+`~/.venvs/jetcar-mujoco`, made by `scripts/setup-mujoco-venv.sh`) and Gazebo. In two terminals, start **one** of them:
 ```bash
 source install/setup.bash
-ros2 launch jetcar_sim gazebo.launch.py        # headless (no GUI) by default when there is no display; force with headless:=true
+ros2 launch jetcar_mujoco mujoco.launch.py     # MuJoCo (recommended): CPU physics, GPU cameras, about 1/3 of Gazebo's CPU on the Jetson
+ros2 launch jetcar_sim gazebo.launch.py        # or Gazebo
 ```
+Both open a viewer window when there is a display and run headless otherwise; force with `headless:=true`.
+`mujoco.launch.py` also takes `enable_depth:=false`, `enable_infra1:=false`, `enable_infra2:=false` and
+`world:=<file.sdf>` (default `room_with_obstacles.sdf`). MuJoCo renders a camera only while something subscribes
+to it. Spec and measurements: `specs/mujoco-sim/`. Then:
 ```bash
 source install/setup.bash
 ros2 launch jetcar_bringup sim_robot.launch.py
 ```
-`sim_robot.launch.py` starts the HMI, Nav2 and the Foxglove bridge (Isaac ROS VSLAM/nvblox are currently commented out). Gazebo and Nav2 together are heavy for the 8 GB Orin Nano; watch `tegrastats`.
+`sim_robot.launch.py` starts the HMI, Nav2 and the Foxglove bridge (Isaac ROS VSLAM/nvblox are currently commented out). Gazebo and Nav2 together are heavy for the 8 GB Orin Nano; watch `tegrastats`. On the Jetson, the MuJoCo sim uses about 25 % of one core and 240 MB with the colour camera viewed in Foxglove, against about 70 % and 1.1 GB for Gazebo and its bridges.
 
 6. **To launch the distributed simulation**
-Same two launch files, split across machines (Gazebo physics on PC, Nav2/HMI on Jetson). Both machines need the Zenoh router service from `scripts/setup-env.sh` running (the PC's router connects to `JETSON_IP`).
+Same two launch files, split across machines (simulator on PC, Nav2/HMI on Jetson). Both machines need the Zenoh router service from `scripts/setup-env.sh` running (the PC's router connects to `JETSON_IP`).
+**Use the compressed image topics across the network.** Raw camera images are large (about 110 Mbit/s for all four MuJoCo streams); over Wi-Fi on both machines, even the raw colour stream alone cuts every topic, including `/clock`, to 60-70 % of its rate. MuJoCo also publishes each image as `<topic>/compressed` (JPEG; `/compressedDepth` PNG for depth), about 1 Mbit/s per stream, which keeps every topic at full rate over Wi-Fi. In Foxglove, point the Image panels at `/camera/camera/color/image_raw/compressed` etc. instead of the raw topics. Nodes that need raw images, such as Isaac VSLAM, should run on the same machine as the sim, or use Ethernet.
 **On PC:**
 ```bash
 source install/setup.bash
-ros2 launch jetcar_sim gazebo.launch.py
+ros2 launch jetcar_mujoco mujoco.launch.py      # or: ros2 launch jetcar_sim gazebo.launch.py
 ```
 **On Jetson Orin Nano:**
 ```bash

@@ -3,15 +3,19 @@
 // spin_some, 5 physics steps of 2 ms, publish what's due by sim time, sleep to the next tick.
 #include <mujoco/mujoco.h>
 
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <map>
+#include <mutex>
 #include <memory>
 #include <nav_msgs/msg/odometry.hpp>
 #include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <rosgraph_msgs/msg/clock.hpp>
 #include <sensor_msgs/msg/camera_info.hpp>
+#include <image_transport/image_transport.hpp>
 #include <sensor_msgs/msg/image.hpp>
 #include <sensor_msgs/msg/imu.hpp>
 #include <sensor_msgs/msg/joint_state.hpp>
@@ -154,7 +158,12 @@ class SimNode : public rclcpp::Node {
       renderer_ = std::make_unique<CameraRenderer>(m_, cfg_);
       for (const auto& s : streams) {
         CameraOut c;
-        c.image_pub = create_publisher<sensor_msgs::msg::Image>(image_topic(s), rclcpp::QoS(2));
+        // image_transport adds <topic>/compressed, /compressedDepth, /theora and /zstd next to the raw topic
+        // (whichever plugins are installed, as Gazebo's image_bridge did). Each transport encodes only while
+        // it has subscribers, so a remote viewer can take JPEG frames without raw images crossing the network.
+        rmw_qos_profile_t image_qos = rmw_qos_profile_default;
+        image_qos.depth = 2;
+        c.image_pub = image_transport::create_publisher(this, image_topic(s), image_qos);
         c.info_pub = create_publisher<sensor_msgs::msg::CameraInfo>("/camera/camera/" + s + "/camera_info", qos);
         c.info = renderer_->camera_info(s);
         cameras_[s] = std::move(c);
@@ -162,6 +171,16 @@ class SimNode : public rclcpp::Node {
     }
     RCLCPP_INFO(get_logger(), "Ready: %zu ray sensors, camera streams [%s], render_always %s", rays_.size(),
                 join(streams).c_str(), render_always_ ? "true" : "false");
+    if (renderer_) img_thread_ = std::thread([this] { image_loop(); });
+  }
+
+  ~SimNode() override {
+    {
+      std::lock_guard<std::mutex> lk(img_mutex_);
+      img_stop_ = true;
+    }
+    img_cv_.notify_one();
+    if (img_thread_.joinable()) img_thread_.join();
   }
 
   void run() {
@@ -194,7 +213,7 @@ class SimNode : public rclcpp::Node {
     sensor_msgs::msg::LaserScan msg;
   };
   struct CameraOut {
-    rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr image_pub;
+    image_transport::Publisher image_pub;
     rclcpp::Publisher<sensor_msgs::msg::CameraInfo>::SharedPtr info_pub;
     sensor_msgs::msg::CameraInfo info;
   };
@@ -297,14 +316,38 @@ class SimNode : public rclcpp::Node {
     for (auto& [s, c] : cameras_) {
       c.info.header.stamp = stamp;
       c.info_pub->publish(c.info);
-      if (render_always_ || c.image_pub->get_subscription_count() > 0) wanted_.push_back(s);
+      // Subscribers on any transport (raw, compressed, ...) count
+      if (render_always_ || c.image_pub.getNumSubscribers() > 0) wanted_.push_back(s);
     }
     if (wanted_.empty()) return;
     renders_ += renderer_->render(d_, wanted_, images_);
-    for (const auto& s : wanted_) {
-      auto& img = images_.at(s);
-      img.header.stamp = stamp;
-      cameras_.at(s).image_pub->publish(img);
+    for (const auto& s : wanted_) images_.at(s).header.stamp = stamp;
+    // Hand the frames to the image thread: encoding (JPEG, PNG, ...) must not hold up the physics tick.
+    // Swapping keeps the buffers in circulation, so nothing is allocated per frame.
+    {
+      std::lock_guard<std::mutex> lk(img_mutex_);
+      if (img_pending_) ++frames_dropped_;  // the image thread hasn't taken the previous frame: replace it
+      std::swap(img_slot_, images_);
+      img_slot_wanted_ = wanted_;
+      img_pending_ = true;
+    }
+    img_cv_.notify_one();
+  }
+
+  // Image thread: publishes (and, through image_transport, encodes) the latest rendered frames
+  void image_loop() {
+    std::map<std::string, sensor_msgs::msg::Image> work;
+    std::vector<std::string> wanted;
+    while (true) {
+      {
+        std::unique_lock<std::mutex> lk(img_mutex_);
+        img_cv_.wait(lk, [this] { return img_stop_ || img_pending_; });
+        if (img_stop_) return;
+        std::swap(work, img_slot_);
+        wanted = img_slot_wanted_;
+        img_pending_ = false;
+      }
+      for (const auto& s : wanted) cameras_.at(s).image_pub.publish(work.at(s));
     }
   }
 
@@ -324,15 +367,17 @@ class SimNode : public rclcpp::Node {
     const double rtf = (d_->time - rtf_sim0_) / wall;
     if (rtf < kRtfWarn) {
       RCLCPP_WARN(get_logger(), "Real-time factor %.3f over %.0f s (below %.2f): sim time is running slow; "
-                  "%d late ticks, %ld camera renders", rtf, wall, kRtfWarn, late_ticks_, renders_);
+                  "%d late ticks, %ld camera renders, %ld frames dropped", rtf, wall, kRtfWarn, late_ticks_, renders_,
+                  frames_dropped_.load());
     } else {
-      RCLCPP_INFO(get_logger(), "Real-time factor %.3f over %.0f s; %d late ticks, %ld camera renders", rtf, wall,
-                  late_ticks_, renders_);
+      RCLCPP_INFO(get_logger(), "Real-time factor %.3f over %.0f s; %d late ticks, %ld camera renders, %ld frames dropped",
+                  rtf, wall, late_ticks_, renders_, frames_dropped_.load());
     }
     rtf_wall0_ = now;
     rtf_sim0_ = d_->time;
     late_ticks_ = 0;
     renders_ = 0;
+    frames_dropped_ = 0;
   }
 
   ModelPtr model_;
@@ -375,6 +420,15 @@ class SimNode : public rclcpp::Node {
   double rtf_sim0_ = 0;
   int late_ticks_ = 0;
   long renders_ = 0;
+
+  // Image thread hand-over (one slot, newest frame wins)
+  std::mutex img_mutex_;
+  std::condition_variable img_cv_;
+  std::map<std::string, sensor_msgs::msg::Image> img_slot_;
+  std::vector<std::string> img_slot_wanted_;
+  bool img_pending_ = false, img_stop_ = false;
+  std::atomic<long> frames_dropped_{0};
+  std::thread img_thread_;  // last member: started at the end of the constructor, joined in the destructor
 };
 
 }  // namespace jetcar_mujoco
